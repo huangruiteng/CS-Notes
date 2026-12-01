@@ -1452,7 +1452,9 @@ fn main() {
 }
 ```
 
-读方只可能从唯一一次 Release 读到 `true`。这条同步边把写 `data` 和读 `data` 排出先后，`data` 自身两次操作可用 Relaxed。如果把标志的两次操作也改成 Relaxed，这个全原子的例子仍可安全访问内存，但读到 `true` 时，语言不再保证 `data` 是 42。用于演示的循环会占用执行机会。需要等待实际业务消息或维护多个字段时，可以用 channel 或锁。 [沿 happens-before 读同一个例子](./C++.md#acquirerelease-怎样把数据交给另一线程)
+读方只可能从唯一一次 Release 读到 `true`。这条同步边把写 `data` 和读 `data` 排出先后，`data` 自身两次操作可用 Relaxed。如果把标志的两次操作也改成 Relaxed，这个全原子的例子仍可安全访问内存，但读到 `true` 时，语言不再保证 `data` 是 42。 [沿 happens-before 读同一个例子](./C++.md#acquirerelease-怎样把数据交给另一线程)
+
+`thread::yield_now()` 在每次轮询未看到 `ready` 时，向操作系统表示当前线程愿意让出剩余的运行机会。调度器可以立即再次运行该线程，循环仍可能占用 CPU。读到发布值所需的同步来自 `Release` 和读到它的 `Acquire`。需要等待实际业务消息或维护多个字段时，可以用 channel 或锁。 [Rust `thread::yield_now`](https://doc.rust-lang.org/std/thread/fn.yield_now.html)
 
 #### SPSC 环形队列怎样交接槽位
 
@@ -3260,15 +3262,15 @@ Goal 把“累计用量 + 超预算切换状态”放进同一条 SQL，是数�
 
 `HashMap::insert` 会交回旧值。`Some(old)` 表示键原本存在，回滚时写回 `old`。`None` 表示键原本不存在，回滚时删除新插入的键。日志拥有旧值，所以 `V` 无需实现 `Clone`。`key.clone()` 留一份键给日志，另一份交给 `HashMap`。 [Rust `HashMap::insert`](https://doc.rust-lang.org/std/collections/struct.HashMap.html#method.insert)
 
-| 步骤 | `x` 的当前值 | `undo` 记录的旧值，从早到晚 | `savepoints` |
+| 步骤 | 当前 `data` | `undo` 记录的旧值，从早到晚 | `savepoints` |
 | --- | --- | --- | --- |
-| 初始 | `0` | `[]` | `[]` |
-| 外层 `begin()`，写 `x=1` | `1` | `[0]` | `[0]` |
-| 内层 `begin()`，写 `x=2` | `2` | `[0, 1]` | `[0, 1]` |
-| 内层 `commit()` | `2` | `[0, 1]` | `[0]` |
-| 外层 `rollback()` | `0` | `[]` | `[]` |
+| 初始 | `x=0` | `[]` | `[]` |
+| 外层 `begin()`，写 `x=1` | `x=1` | `[(x, Some(0))]` | `[0]` |
+| 内层 `begin()`，写 `x=2`，新增 `y=99` | `x=2, y=99` | `[(x, Some(0)), (x, Some(1)), (y, None)]` | `[0, 1]` |
+| 内层 `commit()` | `x=2, y=99` | `[(x, Some(0)), (x, Some(1)), (y, None)]` | `[0]` |
+| 外层 `rollback()` | `x=0` | `[]` | `[]` |
 
-内层提交相当于把改动交给外层，只弹出内层的保存点，旧值仍需保留。外层回滚时倒着撤销，先写回 `1`，再写回 `0`。若内层写入 `x=2` 后改为执行 `rollback()`，它只把 `x` 恢复到 `1`，然后外层仍可提交。最外层提交才清空日志。
+内层提交相当于把改动交给外层，只弹出内层的保存点 `1`，旧值仍需保留。外层回滚时倒着撤销，先删掉 `y`，再把 `x` 写回 `1`，最后写回 `0`。若内层改为执行 `rollback()`，它撤销到日志剩一条为止，得到 `x=1` 并删除 `y`，然后外层仍可提交。最外层提交才直接清空日志。
 
 ```rust
 use std::collections::HashMap;
@@ -3334,7 +3336,7 @@ impl<K: Eq + Hash + Clone, V> NestedTxnKv<K, V> {
 }
 ```
 
-回滚只处理目标保存点之后的日志。`undo.len() > savepoint` 保证循环内有记录可弹。没有活动事务时，`commit()` 和 `rollback()` 都返回 `false`。
+`let Some(savepoint) = self.savepoints.pop() else { return false; };` 会取出栈顶的保存点。如果 `pop()` 返回 `None`，就提前返回。`Some(0)` 是合法的保存点，表示开始时撤销日志为空。回滚只处理目标保存点之后的记录。`undo.len() > savepoint` 保证循环内有记录可弹。没有活动事务时，`commit()` 和 `rollback()` 都返回 `false`。
 
 这个例子演示的是单个内存对象的主动回滚。`&mut self` 给每次修改独占访问，进程崩溃后的恢复属于持久事务的职责。SQLite 的内层 `RELEASE` 同样把改动交给外层。SQLite 的 `ROLLBACK TO` 会保留目标保存点，上面 Rust 的 `rollback()` 则连本层保存点一起弹出。 [SQLite SAVEPOINT](https://sqlite.org/lang_savepoint.html) · [代码出处，讲义 §3.5](../Learning-Materials/distributed-systems-for-loopx/生产级系统工程与大模型服务权衡讲义.md#35-双语言对照手抄原语二fencing-幂等账本python与嵌套事务-undo-logrust)
 

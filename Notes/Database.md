@@ -119,7 +119,9 @@ InnoDB 与 PostgreSQL 的页式索引也会连接同层页面。范围扫描可�
 
 ##### 文件多了以后怎样少读、怎样合并
 
-点查先看可写和冻结的 MemTable，再找磁盘文件。L0 的文件可覆盖相同的键范围，例如两个文件的范围分别是 `25–30` 和 `28–35`，查 `30` 时两个都可能有记录。使用分层合并（Leveled Compaction）时，L1 及更深层在同一层内按键范围分开。把文件范围排好序后，可以反复比较中间位置、排除一半范围，这就是二分查找。选出文件后，再经 SSTable 的索引定位数据块。启用布隆过滤器（Bloom Filter）时，过滤信息可缓存到内存。若它能排除这个键，就可以跳过对应文件或分区。若给出「可能在」，还要查数据块确认。 [RocksDB Leveled Compaction](https://github.com/meta/rocksdb/wiki/Leveled-Compaction) · [RocksDB Bloom Filter](https://github.com/meta/rocksdb/wiki/RocksDB-Bloom-Filter)
+L0 是一层，可以容纳多份 SSTable。不同批次的 MemTable 分别刷表时，会产生新的有序文件，先前生成的文件可以留在 L0，等后台合并再一起处理。每一批各自按键排序，批次之间可以写到同一个键。例如上次刷表在 L0 留下 `25→4、30→12`，下次刷出 `28→7、30→15、35→2`，两个文件的键范围分别为 `25–30` 和 `28–35`。读最新数据时，`Get(30)` 取的是较新的 `15`。 [RocksDB 的刷表路径](https://github.com/meta/rocksdb/wiki/RocksDB-Overview#memtable) · [RocksDB Leveled Compaction](https://github.com/meta/rocksdb/wiki/Leveled-Compaction)
+
+点查先看可写和冻结的 MemTable，再找磁盘文件。L0 的文件范围可重叠，查 `30` 时两个 L0 文件都可能有记录。使用分层合并（Leveled Compaction）时，L1 及更深层在同一层内按键范围分开。把文件范围排好序后，可以反复比较中间位置、排除一半范围，这就是二分查找。选出文件后，再经 SSTable 的索引定位数据块。启用布隆过滤器（Bloom Filter）时，过滤信息可缓存到内存。若它能排除这个键，就可以跳过对应文件或分区。若给出「可能在」，还要查数据块确认。 [RocksDB Leveled Compaction](https://github.com/meta/rocksdb/wiki/Leveled-Compaction) · [RocksDB Bloom Filter](https://github.com/meta/rocksdb/wiki/RocksDB-Bloom-Filter)
 
 Bloom Filter 的收益取决于可以跳过多少次读盘。LSM-Tree 一次未命中有机会跳过多份候选文件的数据块。B+Tree 的分隔键已经把唯一键点查缩到一个候选叶页。上层页已缓存时，额外过滤器通常最多省一次叶页读盘，频繁查不存在的键且叶页常需读盘时更可能划算。 [Berkeley CS 186，B+Tree 查找](https://cs186berkeley.net/notes/note4/) · [RocksDB Bloom Filter](https://github.com/meta/rocksdb/wiki/RocksDB-Bloom-Filter)
 
@@ -670,6 +672,8 @@ ALTER TABLE test TABLE (c1 char(1),c2 char(1));
   - zadd：sorted set (element with score)
   - hset：https://redis.io/commands/hset/
 
+用 Redis 做应用缓存时，TTL、回源和失效由服务的读写路径配合。 [Cache-Aside 的一次读写](./Distributed-Systems.md#cache-aside-的一次读写)
+
 ### 数据库优化
 
 #### Dictionary Encoding
@@ -924,9 +928,9 @@ PostgreSQL 的默认级别是 `READ COMMITTED`，InnoDB 的默认级别是 `REPE
 「至少一人在岗」是**不变量（invariant）**，也就是每次提交后的排班都要满足的规则。请假决策读了两个人的状态，只写其中一行。负责这条规则的事务需要共同采用一种并发控制方式。
 
 1. **可串行化（Serializable）**。PostgreSQL 使用可串行化快照隔离（Serializable Snapshot Isolation，SSI）。`T1` 读到了 Bob 的旧状态而 `T2` 随后改了 Bob，要保留这次观察，串行顺序就得让 `T1` 在 `T2` 前面。这是读写反依赖（rw-antidependency）。`T2` 读 Alice、`T1` 改 Alice，又要求反过来。两个顺序要求形成环。SSI 跟踪这类依赖并检查可能成环的危险结构，可能报 `40001`，此时要重读、重算并重试整个事务。InnoDB 的 `SERIALIZABLE` 在多语句事务里把普通 `SELECT` 当作共享锁读取（`FOR SHARE`），可能发生锁等待或死锁。自动提交的单条只读查询可以使用普通一致性读。 [PostgreSQL 16，Serializable](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-SERIALIZABLE) · [Ports 与 Grittner，PostgreSQL SSI](https://www.vldb.org/pvldb/vol5/p1850_danrkports_vldb2012.pdf) · [MySQL 8.4 InnoDB，Serializable](https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html)
-2. **先锁住作决定所依赖的行（悲观锁）**。如果班次成员固定，两笔事务都可先用 `SELECT doctor_id, on_call FROM doctors WHERE shift_id = 42 FOR UPDATE` 锁住整个班次的记录，在同一事务中检查人数再更新。各锁自己那行时，两边仍持有不同的锁。如果插入也能改变判断，范围锁需要覆盖相关的索引区间。
-   1. 例如 InnoDB 在 `REPEATABLE READ` 下沿 `(shift_id, doctor_id)` 扫描班次做加锁读时，可以用 Next-Key Lock。它把索引记录锁（Record Lock）与前方间隙锁（Gap Lock）组合起来，挡住落在锁定间隙里的插入。完整唯一键命中通常只锁该记录，`READ COMMITTED` 则通常没有这种间隙保护。 [InnoDB 加锁读](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html) · [InnoDB 索引锁与间隙锁](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking.html)
-   2. FOR UPDATE 锁住记录
+2. **先锁住作决定所依赖的行（悲观锁）**。如果班次成员固定，两笔事务都可先用 `SELECT doctor_id, on_call FROM doctors WHERE shift_id = 42 FOR UPDATE`。句尾的 **`FOR UPDATE`** 让 `SELECT` 在读取时就申请写锁，拿到锁后在同一事务中检查人数、更新，锁保持到事务结束。让两笔事务都锁整个班次，会使它们在同一批记录上竞争。各锁自己那行时，两边仍持有不同的锁。 [InnoDB 加锁读](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html)
+
+   如果插入也能改变判断，范围锁需要覆盖相关的索引区间。例如 InnoDB 在 `REPEATABLE READ` 下沿 `(shift_id, doctor_id)` 扫描班次做加锁读时，可以用 Next-Key Lock。它把索引记录锁（Record Lock）与前方间隙锁（Gap Lock）组合起来，挡住落在锁定间隙里的插入。完整唯一键命中通常只锁该记录，`READ COMMITTED` 则通常没有这种间隙保护。 [InnoDB 索引锁与间隙锁](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking.html)
 3. **让竞争写到同一条协调记录**。为每个班次存一行排班摘要，带有 `version`，做 CAS 版本递增。任何影响在岗规则的更新都在同一事务内读版本、检查排班，再执行 `UPDATE shift_guard SET version = version + 1 WHERE shift_id = ... AND version = old_v`，只有抢到版本才修改医生状态并一起提交。两个请求都读到版本 7 时，只有一个能把 7 改成 8。另一个收到条件未命中或序列化失败后，回滚并以新版本和最新排班重新作决定。 [提交前校验与乐观并发控制](#optimistic-concurrency-control乐观并发控制)
 
 #### 手推事务交错
@@ -936,7 +940,7 @@ PostgreSQL 的默认级别是 `READ COMMITTED`，InnoDB 的默认级别是 `REPE
 
 **答案**
 
-1. 如果 `T2` 没有提前建立快照，第一次查询读到 `A=400、B=600`。快照在本例中的首次查询建立。
+1. 时间线是 `T2 BEGIN → T1 COMMIT → T2 首条 SELECT`。只执行 `BEGIN` 时，`T2` 已经开始事务，快照要等 PostgreSQL 这笔事务的第一条非事务控制语句建立。这里转账先提交，所以 `T2` 固定的是 `A=400、B=600` 这一版。 [PostgreSQL 16，Repeatable Read 的快照时点](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-REPEATABLE-READ)
 2. 两边各锁一行，没有共同锁。要保护同一个班次的规则，可让两次决策都先锁住完整读集，或都争用同一条班次协调记录。
 
 #### Optimistic Concurrency Control：乐观并发控制

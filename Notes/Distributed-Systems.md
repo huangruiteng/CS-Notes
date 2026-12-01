@@ -97,6 +97,11 @@ $$
 
 **按多数派确认数直接推进提交位置时，选中的条目必须属于 Leader 的 `currentTerm`。** 一旦该条目提交，日志匹配把它之前的旧条目一起带入已提交前缀。新 Leader 暂时没有客户命令时，可以追加一条空操作（`no-op`）来形成当前任期条目。已经提交的条目会被后续 Leader 保留，这就是领导者完整性（Leader Completeness）。副本按已提交前缀执行，同一位置只能应用同一条命令，这就是状态机安全性（State Machine Safety）。 [Raft 原论文 Figure 8、§5.4.2](https://raft.github.io/raft.pdf#page=8) · [Raft 原论文 §8 的 no-op](https://raft.github.io/raft.pdf#page=13)
 
+看 S5 手里 `(index=2, term=3)` 这条记录，就能走完两个分支。
+
+- **走到 `(d)`。** S5 当选任期 5 的 Leader 后，可从共同的日志位置 1 接上自己的位置 2，解决跟随者位置 2 的冲突。这条旧记录仍标为任期 `3`。即使它已复制到三台，S5 仍要等自己位置 3 的任期 `5` 条目（例如 `no-op`）复制到多数派，才能把 `commitIndex` 推进到 `3`，连带提交位置 2。跟随者补齐日志并从 `AppendEntries` 得知 `leaderCommit` 后，也按这个前缀应用。 [Raft §5.3–5.4](https://raft.github.io/raft.pdf#page=7)
+- **走到 `(e)`。** S1 的任期 `4` 条目先达到多数派并提交，位置 2 的任期 `2` 条目已经随前缀确定。S5 带着原来的日志拿不到足够的票。它之后作为跟随者补齐日志时，会用已提交前缀中的位置 2 替换自己的冲突条目。`(e)` 之后不能再按 `(d)` 的条件把该条目覆盖回任期 `3`。宕机和复制的时序可以决定尚未提交的哪一条记录留下，已提交的前缀受选举与日志规则保护。 [Raft Figure 8、Leader Completeness](https://raft.github.io/raft.pdf#page=8)
+
 ## 跨服务事务、可靠投递与补偿
 
 订单服务把订单写进自己的数据库，库存服务在另一份数据库预留库存。订单已提交之后，库存还可能没有处理。单库事务能把本库的相关改动一起提交，跨库还要约定库存什么时候执行、失败时如何知道已经做到了哪一步。 [单库事务与快照](./Database.md#一次转账中的事务与快照) · [讲义 §3.4](../Learning-Materials/distributed-systems-for-loopx/生产级系统工程与大模型服务权衡讲义.md#34-跨服务一致性2pc-阻塞缺陷-vs-transactional-outbox-vs-saga)
@@ -232,8 +237,7 @@ $$
 
 ### 断路器与对冲请求
 
-* **断路器 (Circuit Breaker)**：当失败率达到阈值时，暂时切断请求，快速失败，避免无意义的重试。
-* **Hedging Requests (对冲请求)**：向多个副本发送请求，使用最快返回的结果（解决长尾延迟）。
+下游持续失败时，用断路器暂时停止发新调用，冷却后限量试探。单次只读请求拖慢而备用副本有余量时，可以延迟发起对冲。 [三态熔断与并发卸载](#三态熔断与并发卸载) · [延迟对冲请求](#延迟对冲请求)
 
 ### 观测新鲜度与异步控制
 
@@ -1027,63 +1031,290 @@ src/ray/raylet/scheduling_policy.cc
 
 ## 在线服务与工程实践
 
+用一个商品详情服务贯穿这几个问题。网关收到请求后选一台服务实例，实例先尝试读缓存，未命中再查数据库。缓存、路由和准入各影响一段等待时间。促销时如果缓存命中下降、同一台机器排队变长，直接把流量转给数据库可能让整条链路一起变慢。 [讲义第 4 章](../Learning-Materials/distributed-systems-for-loopx/生产级系统工程与大模型服务权衡讲义.md#4-大规模高并发在线服务架构全链路复习) · [容量估算与关键路径](./Software-Engineering.md#用量纲估算容量与瓶颈)
+
+### 缓存、回源与失效
+
+#### Cache-Aside 的一次读写
+
+数据库保存商品的正式记录。缓存保存按键查找的副本，例如 `item:42` 对应商品详情，可以从数据库重建。**命中（hit）**时直接用缓存结果，**未命中（miss）**时服务要**回源**，这里就是去查数据库。**TTL（Time to Live）**规定一个条目还能使用多久。缓存满时也可能提前淘汰条目。 [Redis 常见接口](./Database.md#redis-常见接口)
+
+**Cache-Aside（旁路缓存）**由应用把读写步骤接起来。读时先查缓存，没找到就查数据库，把结果写回缓存，供下一次请求使用。最后这一步叫**回填（fill）**。改商品时先提交数据库，再让旧缓存失效，常见做法是删除该键。下次读取触发回填。 [微软 Cache-Aside 模式](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside)
+
+如果每秒有 10,000 次查询，每次未命中各查一次数据库，99% 命中时数据库每秒接 100 次查询（100 QPS），命中率掉到 90% 时就要接 1,000 QPS。缓存故障时，先看回源流量增加多少，再决定有多少请求可以继续透传。
+
+#### 四种缓存故障怎样区分
+
+| 问题 | 先看什么现象 | 常见处理 |
+| --- | --- | --- |
+| **缓存穿透（Cache Penetration）** | 大量请求查源库里根本不存在的 ID，例如恶意流量反复传入无效 ID。缓存缺失，回源也查不到。 | 用 Bloom Filter 提前排除未收录的键。对源库明确返回的「不存在」缓存独立的空哨兵，例如短 TTL 30 秒。 |
+| **缓存击穿 / 惊群（Cache Stampede / Thundering Herd）** | 一个原本存在的热点键过期，或刚被失效，大量请求同时未命中并重复回源。 | 进程内用 SingleFlight 合并同键的进行中请求。跨实例可用按键发放的租约限制并发刷新，其余请求有界等待，或在业务容许时读旧值并后台刷新。 |
+| **缓存雪崩（Cache Avalanche）** | 很多键同一时刻过期，或某个缓存分片故障，流量大面积回落到数据库。 | 给 TTL 加随机抖动，分散计划中的过期。用小容量的本地 L1 缓存兜住一部分热点，再用回源限流和降级控制冲击。 |
+| **超级热键（Hot Key）** | 同一个键始终命中，流量仍集中到它所在分片。讲义给的量级是单键每秒数十万次请求，可能打满 Redis 分片的命令执行线程所用的 CPU 核或网卡。实际阈值随对象大小、命令和机器变化。 | 客户端 SDK 探测到热点后，可自动放进极短 TTL 的本地缓存。也可将同一份可重建的读副本按 `key#0` 到 `key#(K-1)` 分散到多个分片，从中选一个读取。 |
+
+- **Bloom Filter 回答「该集合里一定没有」或「可能有」。** 假设过滤器已经收录当前存在的所有 ID，只有后一种才需要走真实查询。新建商品要同步维护过滤器和空哨兵，否则配置再好的过滤器也会因为数据落后而挡住真实商品。普通 Bloom Filter 的位可能被多个键共同使用，删除一个键时直接清位会误伤其他键。需要删除时可考虑 Counting Bloom Filter 或 Cuckoo Filter，并只删除确定已加入的键。连续查询同一个不存在的 ID 可复用空哨兵，若每次都是不同的假 ID，空哨兵的收益就会下降。数据库超时应按失败处理。 [数据库中的 Bloom Filter](./Database.md#文件多了以后怎样少读怎样合并) · [Cuckoo Filter 原论文 §2–3](https://pdl.cmu.edu/ftp/FS/cuckoo-conext2014.pdf)
+- **SingleFlight 共享本次回源的结果。** 同一进程里，首个请求为某个键发起查询，后到的请求等待同一个待完成结果（Future）。假如一千笔同键请求同时落在八个进程，进程内各自合并后，这一轮仍可能有八笔回源。跨进程可发放按键的互斥刷新租约（Lease Token），让持有有效租约的一方查数据库、写缓存，其余请求短暂等待。业务容许旧值时，可留出有上限的刷新宽限期，一边返回旧值一边异步刷新（Stale-While-Revalidate）。租约到期时，旧请求可能还在运行，缓存端要校验它的回填权。 [Go SingleFlight](https://pkg.go.dev/golang.org/x/sync/singleflight) · [Facebook Memcache 租约](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170.pdf#page=4) · [RFC 5861，Stale-While-Revalidate](https://www.rfc-editor.org/rfc/rfc5861.html#section-3)
+- **缓存雪崩时保护回源。**
+  - **TTL 抖动错开过期。** 写入时为每个键独立设置 `TTL + Uniform(0, jitter)`，即在零到 jitter 之间均匀抽一段时间，加到基础 TTL 上。6,000 个同时写入的键加 0–60 秒抖动后，平均每秒约 100 条到期，实际回源量取决于后续访问和请求合并。若条目自写入起最多可用 5 分钟，可以用 4 分钟加 0–60 秒抖动，把最晚过期时间控制在 5 分钟内。 [AWS 缓存最佳实践](https://aws.amazon.com/caching/best-practices/)
+  - **分片宕机靠 L1 和回源准入。** Redis 分片故障时，尚未到期的键也可能读不到。进程内的小容量 L1 可以先回答仍有效的热点请求。L1 未命中后查 Redis，Redis 未命中或不可用时，再按数据库预算决定能否回源。例如每秒 6,000 次请求受影响，L1 命中 4,500 次。若留给回源的额度是每秒 300 次，余下 1,500 次里有 300 次查数据库，1,200 次降级或快速失败。 [过载时按容量拒绝请求](#三态熔断与并发卸载)
+  - **缓存准入决定结果要不要留在 L1。** 缓存满时，直接用 LRU 插入新键 D 会挤掉最久没访问的 C。加入 TinyLFU 后，可以在插入前比较两个键的近期访问频次，未命中的访问也可以计入。若 D 只被查过 1 次、C 约 60 次，就可以把 D 返回给当前请求，同时保留 C。这样小缓存更容易留住热点。 [TinyLFU 原论文](https://arxiv.org/abs/1512.00727)
+- 超级热键的读副本可以覆盖所有能服务该键的分片。普通哈希可能把两个副本映到同一分片，部署时要核对实际落点，并给所有副本设置失效规则。排障时按键看请求量，再对照分片的命令执行耗时与网卡流量。 [Redis 的命令执行与延迟](https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/#single-threaded-nature-of-redis)
+
+#### 并发读写怎样把旧值填回缓存
+
+假设数据库中有商品旧版 `v0`，写请求 W 要改成新版 `v1`，读请求 R 恰好需要回源。若先删缓存，W 删除缓存后，R 会未命中。这时数据库写入若还没提交，R 就能读出 `v0` 并回填。W 提交 `v1` 后，缓存里仍有旧版。等到下一次失效或 TTL 到期，后续读取才有机会刷新它。 [微软 Cache-Aside 的更新顺序](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside#solution)
+
+把顺序改成先提交数据库、再删缓存，仍有一条可以手推的交错。关键是 **R 已经取到了旧数据，但最后一步写缓存发生得太晚**。R 读完马上回填时，W 得赶在这两个动作之间完成数据库提交和缓存失效，所以窗口通常较窄。GC 暂停、排队或网络延迟可以拉长窗口。读副本落后时，数据库提交后也还有机会读到旧版。 [Facebook Memcache，§3.2.1 Leases](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170.pdf#page=4)
+
+```mermaid
+sequenceDiagram
+    participant R as 读请求 R
+    participant C as 缓存
+    participant D as 数据库
+    participant W as 写请求 W
+    R->>C: GET item:42
+    C-->>R: 未命中
+    R->>D: 查询商品
+    D-->>R: 旧版 v0
+    Note over R: 已拿到 v0，暂时停顿
+    W->>D: 写入并提交 v1
+    W->>C: DEL item:42
+    R->>C: 恢复执行并 SET v0
+    Note over C,D: 缓存回到 v0，数据库已是 v1
+```
+
+#### Cache-Aside 与写侧独占发布
+
+如果把图中 W 的 `DEL` 改成 `SET v1`，R 仍能在恢复后把 `v0` 回填进去，覆盖 `v1`。采用**写侧独占发布**时，读未命中只查库并返回。R 这一次仍可能返回此前读到的 `v0`，后续请求使用的缓存值由写侧负责更新。 [Meta 的旧读覆盖新值案例](https://engineering.fb.com/2022/06/08/core-infra/cache-made-consistent/)
+
+| 维度 | Cache-Aside（按需回填） | 写侧独占发布 |
+| --- | --- | --- |
+| 读未命中 | 查库并回填，再返回结果。 | 查库后直接返回。 |
+| 数据库写入提交后 | 让旧缓存失效。 | 把新版本发布到缓存。 |
+| 缓存淘汰或清空后 | 后续访问按需把热点填回来。 | 主动预热，或从快照和变更日志重建。 |
+| 主要风险 | 失效漏发，旧读迟到回填。 | 更新漏发或乱序，异步发布期间可能读到旧值。 |
+| 适用场景 | 全量数据中只有少量被访问，或联表、聚合结果适合等有人读再重算。 | 缓存范围和计算规则明确，能重建并容许约定的同步延迟。 |
+
+写侧独占仍可能遇到两笔发布乱序。数据库依次提交 `v1 → v2`，若更新 `v1` 的任务暂停，Redis 可能先收到 `v2`、再收到 `v1`。发布侧要保证同一个键按提交顺序应用，或在缓存端原子校验版本。 [版本水位与回填租约](#拒绝迟到的缓存回填)
+
+#### 拒绝迟到的缓存回填
+
+删除值之后，仍要在缓存端留下足以判断回填是否合法的信息。两种做法分别检查**读到的数据版本**和**回填者的授权**。
+
+| 做法 | 用同一个例子看为什么有效 |
+| --- | --- |
+| **源版本与缓存水位。** | 数据库在同一次修改中把单调递增的 `version` 从 `0` 推进到 `1`。缓存收到失效后，原子地把该键的最低接受版本推进到 `1`，并清理更旧的条目。回填时原子比较来源版本和当前水位，也避免盖过已经存在的新版。缓存虽然空了，留在那里的版本水位仍能拒绝 R 的 `v0`。 |
+| **按键的回填租约（Cache Fill Lease）。** | 未命中时，缓存给 R 一个绑定商品键的 token。W 的失效使旧 token 作废。一种实现是清除旧值时一起推进这个键的租约代次。R 回填时，缓存把验证 token 和写值放在同一个操作里。Facebook 的 Memcache 在未命中时发放这种租约。普通 Memcached 的 `gets/cas` 根据已有条目的 CAS 标识做条件更新，未命中发放并随后撤销回填 token 需要单独的协议。 |
+
+若新拿到租约的读者还能从延迟的副本读到 `v0`，需要校验源版本，或改从满足所需版本的来源取数。缓存失效水位或租约信息保留多久，也要覆盖可能迟到的回填。 [Facebook Memcache，§3.2.1 Leases](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170.pdf#page=4) · [Memcached 基本文本协议](https://docs.memcached.org/protocols/basic/) · [租约与 Fencing](#租约fencing-与幂等回执)
+
+数据库提交成功后，缓存失效和新值发布都可能失败。可用 MySQL Binlog 的 CDC（Change Data Capture，例如 Canal、Debezium），或把失效意图或待发布的新值写入同一数据库事务的 Outbox，由后台重试投递。消费端按键幂等地推进版本水位，旧事件迟到也不会把水位退回去。数据库提交到缓存的变更生效之间仍有旧值窗口。对库存扣减等要求强一致的决策，应在权威存储校验。 [Debezium 的 MySQL Binlog 读取](https://debezium.io/documentation/reference/stable/connectors/mysql.html) · [Outbox 与重试边界](#outbox-怎样让已提交的订单最终发出消息)
+
+### 分片路由与一致性哈希
+
+#### 从取模到哈希环
+
+**分片（shard）**是把数据按键分成几份，由不同机器负责。**副本（replica）**可以在不同机器上保有同一份数据。**路由键（routing key）**是据此选目标的值，例如商品 ID。路由器把键算成位置，再查这个位置当前发给谁。应用实例的缓存若也按这个规则访问，固定路由能保留过去已填好的缓存，这叫**缓存亲和性（cache affinity）**。 [数据库分片](./Database.md#sharding-分片架构)
+
+最容易实现的是 `hash(key) % N`。假设键的哈希值是 `5`，三台时余数为 `2`，加到四台时余数为 `1`。改变分母会同时改动很多键。哈希值均匀、保留原机器编号且只在末尾加一台时，按 `0–11` 找一轮重复周期，可看到只有 `0、1、2` 的去向保持原样，约四分之三要改投。一般从 `N` 加到 `N+1`，重路由比例约是 `N/(N+1)`。只移除最后一台时，比例约是 `(N−1)/N`。节点多时，两种变更都可能让大部分缓存或前缀亲和失效。
+
+**一致性哈希（Consistent Hashing）**把键和节点映射到同一个固定大小的环。建表时哈希各节点 ID，按所得位置升序存好。路由时**先哈希原始键，再沿环找节点**。用 `bisect_left` 找第一个大于等于键位置的节点，若查到表尾之后，就绕回表头。因此，每个节点负责从前驱顺时针走到自己的半开区间 `(前驱, 自己]`。 [Karger 等，一致性哈希原论文](https://people.csail.mit.edu/karger/Papers/web.pdf) · [Dynamo §4.2 的哈希环](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf#page=5) · [Python 的 bisect 查找](./python.md#排序键与二分查找不变量bisect)
+
+如果直接把连续 ID 当作坐标，它们可能挤在同一段弧里。分布良好的哈希会打散这样的输入。下面把原始字符串用 UTF-8 编码，用 BLAKE2b 产生 4 字节摘要，转成 `0` 到 `2^32−1` 的环坐标。各路由器须使用相同的编码、哈希算法、参数和成员视图。Python 内置的 `hash(str)` 默认使用进程随机盐，示例显式选用稳定的哈希算法。示例的环非空，节点位置互不相同。 [Python 的 BLAKE2b 摘要长度](https://docs.python.org/3/library/hashlib.html#using-different-digest-sizes) · [Python 的字符串哈希随机化](https://docs.python.org/3/reference/datamodel.html#object.__hash__)
+
+```python
+from bisect import bisect_left
+from hashlib import blake2b
+
+def hash_position(text: str) -> int:
+    digest = blake2b(text.encode("utf-8"), digest_size=4).digest()
+    return int.from_bytes(digest, "big")
+
+def route(key: str, positions, owners):
+    key_pos = hash_position(f"key:{key}")  # 原始键 → 环坐标
+    index = bisect_left(positions, key_pos)
+    if index == len(positions):
+        index = 0
+    return owners[index]
+
+# 路由表随成员变更重建，owners[i] 是 positions[i] 对应的节点。
+nodes = ("A", "B", "C")
+ring = sorted((hash_position(f"node:{node}"), node) for node in nodes)
+positions = [position for position, _ in ring]
+owners = [node for _, node in ring]
+print(route("100", positions, owners))  # C
+```
+
+连号的 `"100"` 和 `"101"` 分别散列到 `1_741_517_041` 和 `1_168_959_501`，因为都落在 C 的负责区间，最后都路由到 C。将 `"1"` 到 `"10000"` 的哈希位置按环的四个等长区间统计，分别有 2,550、2,492、2,527、2,431 个键。用这三台机器的实际弧长路由，A、B、C 分别接到 1,136、3,853、5,011 个键。哈希坐标分布接近均匀时，节点分到多少键仍取决于各自的负责弧长。 [虚拟节点怎样缓解分片倾斜](#虚拟节点怎样缓解分片倾斜)
+
+后面的手算直接给出哈希后的坐标。在 `0–99` 的环上，若 B 在 45，C 在 80，从 46 到 80 都先遇到 C，45 就归 B。若 A 在 15，位置 90 会绕过环尾到 A。
+
+#### 加入或移除节点会改投多少键
+
+每次只插入或删除一个环位置。看 D 这个位置，它的逆时针邻居是 B（前驱），顺时针邻居是 C（后继）。
+
+| 操作 | 哪些键改投 | 为什么 |
+| --- | --- | --- |
+| 在 B 和 C 之间加入 D | `(B, D]` 从 C 改投 D | 这些键原先第一个遇到 C，现在先遇到 D。 |
+| 移除 B 和 C 之间的 D | `(B, D]` 从 D 改投 C | 这些键原先第一个遇到 D，跳过它就遇到 C。 |
+
+```mermaid
+flowchart TB
+    subgraph before["加入 D 前"]
+        direction LR
+        A0["A · 15"] --> B0["B · 45"]
+        B0 -->|这一段归 C| C0["C · 80"]
+        C0 -.->|越过 99 回绕| A0
+    end
+    subgraph after["加入 D 后"]
+        direction LR
+        A1["A · 15"] --> B1["B · 45"]
+        B1 -->|D 接手这段| D1["D · 60"]
+        D1 -->|这一段归 C| C1["C · 80"]
+        C1 -.->|越过 99 回绕| A1
+    end
+```
+
+所以位置 50 从 C 改投 D，位置 70 仍归 C。新增 D 接手 `(45, 60]`，即 46 到 60 共 15 个位置。键的哈希位置均匀时，改投的概率就是 `15/100 = 15%`。把 D 删回去，这 15 个位置又交回 C。
+
+**给定具体的环，按弧长算。** 键均匀落在环上时，改投的键占比可按易主的弧长除以整圈长度估算。有现成的键清单时，可逐个比较新旧路由，得到实际改投的键数。
+
+**对随机环取平均，按台数算。** 设变更前有 `N` 台等容量节点，每台在连续环上独立均匀地选一个位置。先固定一个键的位置，节点选址与它独立。交换两个节点的名字，选位置的方式完全一样，因此各节点成为顺时针首选的机会相等。每个键恰好有一个首选，环上有多少台，就平分成多少份概率。加入时，只有归属变成新节点的键会改投，所以用变更后的 `N+1` 台计算新节点的份额。移除时，只有原本归被删节点的键会改投，所以用变更前的 `N` 台计算被删节点的份额。
+
+$$
+\begin{aligned}
+\Pr(\text{加一台后改投}) &= \Pr(\text{新环选中新节点}) = \frac{1}{N+1} \\
+\Pr(\text{删一台后改投}) &= \Pr(\text{旧环选中被删节点}) = \frac{1}{N}
+\end{aligned}
+$$
+
+这给出了改投键占比的期望。对缓存，改投通常意味着要在新负责该键的节点回源暖缓存。对数据库分片，成员变更还要安排实际的数据搬迁和新旧路由切换。上面的比例按首选节点变化的键数计算，副本集合和搬迁量要看副本放置规则。 [Dynamo §4.2–4.3 的分片与副本放置](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf#page=6)
+
+#### 虚拟节点怎样缓解分片倾斜
+
+若三台机器的环位置碰巧是 `10、11、80`，某台会负责一大段，另一台只负责极短一段。**虚拟节点（Virtual Node）**让每台物理机在环上占多个位置。例如用 `hash_position(f"node:{node}#{v}")` 拿到每台机器的多个位置。把同一台机器各个位置负责的弧长加起来，就得到这台机器负责的总弧长，通常能减轻单段过长或过短的影响。各台拥有同样多的随机位置时，按物理机计算的期望仍遵循上面的对称性。讲义用每台 100–200 个做示意，实际数量看倾斜和路由表成本。设有 `N` 台机器，每台占 `V` 个位置，路由表将 `N×V` 个位置排好序。仍用前面的二分查找，定位首选需要 `O(log(N·V))` 次比较。 [Dynamo §4.2](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf#page=6)
+
+虚拟节点分散的是**不同键**的归属。同一个键的哈希位置保持不变，一条超级热键仍会反复命中同一台机器。此时要靠缓存读副本、本地缓存，或在允许换实例的服务上用负载反馈改投。
+
+#### 热前缀遇到满载实例时怎样改投
+
+以模型服务为例，很多长上下文请求带着相同的长文前缀。若某台实例已有这段输入对应的 KV cache（模型处理这段前缀后保存的中间结果），它可以省去重复计算。网关可以按会话 ID（`session_id`）或热门文档的共享前缀选首选实例。会话 ID 提供亲和性，实际命中还取决于输入前缀和缓存内容。请求仍需处理剩余输入并生成新 token。 [vLLM 的 Automatic Prefix Caching](https://docs.vllm.ai/en/latest/features/automatic_prefix_caching/) · [前缀缓存笔记](./LLM-MLSys.md#prefix-caching)
+
+一个工程做法是**优先检查环上的首选，超过负载预算就沿环检查下一台可用实例**。例如 A、B、C 的队列长度分别是 6、8、10，平均 8。把这轮的队列门槛定为平均值的 1.25 倍，也就是 10。若首选是 C，接进这次请求后会变成 11，就沿环回到 A。A 可能要重算前缀，但等待可能更短。选择时要同时看排队和重算成本。若全部满了，按 deadline 和队列上限决定短等、拒绝或降级。若只有一台保存目标数据，必须先有可提供该键且满足读语义的副本，才能改投。
+
+经典 **Bounded-Load Consistent Hashing（有界负载一致性哈希）**研究的是 `m` 个单位负载分到 `n` 台服务器，可以把每台上限设为向上取整的 `c·m/n`，其中 `c>1`。算法用沿环安置、迁移等规则同时控制最大负载和重分配。上面的实时队列做法借用了首选满后向后查找的思路。多个路由器同时看见空位时，硬上限要在接收端校验或预留。模型请求长短差很多时，可把在途 token 或估计工作量也计入负载，再对比前缀命中、队列等待和首 token P99。 [Mirrokni、Thorup、Zadimoghaddam 的原论文 §2](https://arxiv.org/pdf/1608.01350#page=3)
+
 ### 在线服务的长尾延迟
 
-#### [Jeff Dean: Achieving Rapid Response Times in Large Online Services](https://storage.googleapis.com/pub-tools-public-publication-data/pdf/44875.pdf)
+#### 从排队看过载与尾延迟
 
-* 讨论了分布式服务的通用优化思想，很值得学习！
-  * shared environment 提升资源利用率的同时，也带来不可预测的因素（比如network congestion、background activities、bursts of foreground activity、not just your jobs, but everyone else’s jobs, too），影响服务长尾延时，并且会 exacerbated by large fanout systems
+**QPS** 数一秒来了多少请求，**在途数（in-flight）**数同一时刻接纳后还没结束的请求，**排队时间**数等了多久才有资源处理。假设服务每秒最多完成 100 笔，却持续接纳 120 笔，等待队列每秒多 20 笔。5 秒后就积了约 100 笔，新来的请求光排队就可能再等约 1 秒。此例假定处理速率稳定、按到达顺序等待。 [Google SRE，Handling Overload](https://sre.google/sre-book/handling-overload/) · [容量计算中的吞吐、在途数和时延](./Software-Engineering.md#用量纲估算容量与瓶颈)
 
-Conclusion
+**P99 延迟**指约 99% 的请求在这个时间内完成，P99.9（也写 P999）看的是更靠尾部的 99.9%。假设一个页面并行查 100 个分片并等待全部结果，每个子请求独立地有 1% 概率超过同一延迟门槛，页面遇到至少一笔慢请求的概率就会升高。
 
-* Tolerating variability
-  * important for large-scale online services
-  * large fanout magnifies importance
-  * makes services more responsive
-  * saves significant computing resources
-* Collection of techniques
-  * general good engineering practices
-    * prioritized server queues, careful management of background activities
-  * cross-request adaptation
-    * load balancing, micro-partitioning
-  * within-request adaptation
-    * backup requests, backup requests w/ cancellation, tainted results
+$$
+P(\text{至少一笔慢请求})=1-(1-0.01)^{100}\approx63.4\%
+$$
+
+真实分片可能共用磁盘、网络或下游，慢请求也可能一起发生。实际诊断要把端到端 P99 和每一跳的排队、处理、超时分开看，并比较接纳率、完成率和拒绝率。 [Dean 和 Barroso，The Tail at Scale](https://barroso.org/publications/TheTailAtScale.pdf) · [按关键路径分配尾延迟](./Software-Engineering.md#按关键路径分配尾延迟)
+
+#### 固定窗口、令牌桶与漏桶
+
+入口限流控制的是一段时间内放进多少请求。有些入口可以当场消化一批突发请求，有些下游需要流量按固定节拍到达。
+
+| 原语 | 一次突发会怎样 | 适用条件 |
+| --- | --- | --- |
+| **固定窗口计数器（Fixed Window）** | 每个自然窗口单独计数。若每分钟允许 1,000 笔，`00:59` 和 `01:01` 分属两个窗口，各通过 1,000 笔，2 秒内仍可能通过 2,000 笔。 | 实现简单，允许边界处出现接近两倍单窗配额的突发。 |
+| **令牌桶（Token Bucket）** | 每秒补 `r` 个令牌，最多存 `B` 个。每个请求取一个令牌，有就立即放行。桶满且 `B=20` 时，可以当场放行 20 笔，之后按补充速率得到新额度。 | 入口网关可容许有限突发，同时控制长期平均速率。 |
+| **漏桶整形（Leaky Bucket Shaper）** | 请求先进入有限队列。队列非空时按约定节拍发出，例如每 100 ms 发一笔。突发会变成等待，队列满或等待预算不足时拒绝。 | 下游只能接收比较匀速的流量，例如有严格速率约束的第三方接口。 |
+
+在从满桶开始、每个请求花 1 个令牌的理想模型里，长度为 $\Delta t$ 的时间内最多接纳的请求数如下。量纲是请求数，补充速率的量纲是请求数／秒。
+
+$$
+A(\Delta t)\le B+r\Delta t
+$$
+
+例如 20 个请求同时到达，容量为 20 的满令牌桶可立即放行。漏桶若以每秒 10 笔转发且容量足够，要近 2 秒才能发完。做网关限流还要问配额作用在哪一层。若 10 台各自限制 100 QPS，整组最多可接纳 1,000 QPS。全组共享一个 100 QPS 配额时，总预算是 100 QPS。 [RFC 3290 Appendix A，Token Bucket 与 Leaky Bucket](https://www.rfc-editor.org/rfc/rfc3290.html#appendix-A) · [Istio / Envoy 的本地与全局限流](https://istio.io/latest/docs/tasks/policy-enforcement/rate-limit/)
+
+#### 三态熔断与并发卸载
+
+商品页面要调下游价格服务。如果价格服务连续失败或明显变慢，继续等待它超时会不断占用本端线程、连接或在途额度。**断路器（Circuit Breaker）**按下游调用的近期结果决定是否暂时停发。
+
+```mermaid
+stateDiagram-v2
+    state "Closed · 正常放行" as Closed
+    state "Open · 快速失败或走降级" as Open
+    state "Half-Open · 限量试探" as HalfOpen
+    [*] --> Closed
+    Closed --> Open: 窗口统计达到阈值
+    Open --> HalfOpen: 冷却时间到
+    HalfOpen --> Closed: 探测达到恢复条件
+    HalfOpen --> Open: 探测仍失败
+```
+
+**Closed** 放行并统计滑动窗口内的错误率或慢调用率，样本达到规定数量后再判定。**Open** 期间新调用快速失败或用合适的降级结果，反复重试也会被拦在本端。已经发出的调用由各自的超时或取消机制收尾。**Half-Open** 只放少量探测请求。简单策略可以要求连续几次成功才恢复，任一次探测失败就重新打开。具体条件由所用实现和业务配置决定。 [微软 Circuit Breaker 模式](https://learn.microsoft.com/en-us/azure/architecture/patterns/circuit-breaker) · [Resilience4j 的错误率和慢调用率](https://resilience4j.readme.io/docs/circuitbreaker)
+
+**并发限制**控制当前有多少工作正在消耗本端或下游资源。即使到达速率没变，每笔请求处理更久也会积更多在途。按 Little 定律（Little’s Law），在同一稳定观测边界内，平均在途数 $L$ 等于完成速率 $\lambda$ 乘平均停留时间 $W$。
+
+$$
+L=\lambda W
+$$
+
+例如仍能稳定完成 100 笔/秒时，平均耗时从 0.1 秒涨到 1 秒，在途会从 10 笔涨到 100 笔。若系统已无法跟上到达，就看积压增长和完成率，按剩余预算接纳。 [Little 定律与容量估算](./Software-Engineering.md#用量纲估算容量与瓶颈)
+
+**自适应并发控制**根据反馈动态调整 `in_flight` 上限。Netflix 的 Vegas 用低负载时延 `minRTT` 和当前往返时延样本 `sampleRTT` 估计积压。以当前并发上限 `C` 计，示例公式如下。
+
+$$
+\widehat Q=C\left(1-\frac{\mathrm{minRTT}}{\mathrm{sampleRTT}}\right)
+$$
+
+若当前上限是 40、低负载时约 50 ms、现在测到 80 ms，估计约有 15 个请求的积压。这个值是调节信号，单次样本也会随请求成本和链路变化。同库的 Gradient 也用低负载 RTT 和当前样本的比值参与计算并发上限。Gradient2 比较长、短时间尺度的平滑时延，持续分离时收缩额度。 [Netflix concurrency-limits，Vegas 与 Gradient2](https://github.com/Netflix/concurrency-limits#limit-algorithms) · [GradientLimit 的更新逻辑](https://github.com/Netflix/concurrency-limits/blob/78a74b9878d38c4c048b0304ce12a162ab7b7222/concurrency-limits-core/src/main/java/com/netflix/concurrency/limits/limit/GradientLimit.java#L264-L307)
+
+达到上限后可以做**负载卸载（Load Shedding）**，优先拒绝批任务、预取等可舍弃请求，为在线关键路径保留容量。若每层都把请求排进队列，上游超时后又继续重试，局部拥塞可能通过等待和重试扩散成级联过载。检查卸载效果时，要一起看关键业务完成率、队列长度和低优请求的拒绝率。 [Google SRE，按请求优先级处理过载](https://sre.google/sre-book/handling-overload/#criticality) · [级联故障案例](./Software-Engineering.md#级联故障容量流量与恢复回路)
+
+#### 延迟对冲请求
+
+同一份数据有两个可读副本。**对冲请求（Hedged Requests）**先发一次读取，等到门槛仍未完成，再给另一副本发备份，采用最先返回且符合读要求的结果，随后尝试取消其余调用。例如先发 A，50 ms 仍未成功才发 B。B 再过 20 ms 返回可用结果，客户端就在第 70 ms 完成，本次无需等可能到第 130 ms 才返回的 A。 [The Tail at Scale，Hedged Requests](https://barroso.org/publications/TheTailAtScale.pdf)
+
+RPC 框架也把这类延后加发的策略叫 **Backup Request（备用请求，也叫备份请求）**。上例的 50 ms 对应 Kitex 的 `RetryDelayMS`、bRPC 的 `backup_request_ms`，或 gRPC Request Hedging 的 `hedgingDelay`。选择哪一路结果取决于框架策略。例如 Kitex 的基础 Backup Request 在任一路先结束时返回，成功和失败都算。 [Kitex Backup Request](https://www.cloudwego.io/zh/docs/kitex/tutorials/service-governance/retry/) · [bRPC Backup Request](https://brpc.apache.org/zh/docs/client/backup-request/) · [gRPC Request Hedging](https://grpc.io/docs/guides/request-hedging/)
+
+每笔请求都在 0 ms 同时发给两个副本时，发出的尝试数会翻倍。若延迟门槛取同一类请求的健康基线 P95，并且每笔最多补发一次，平稳时大约 5% 的主请求会触发备份。这个比例数的是额外调用，CPU 和 I/O 开销取决于备份工作量，以及取消请求到达时原调用做了多少。论文中的 BigTable 测试用 10 ms 的延迟发出对冲，读完 1,000 个键的 P99.9 从 1,800 ms 降到 74 ms，额外发出的请求约 2%。这是一次特定负载的结果。 [Dean 与 Barroso 的 BigTable 数据](https://barroso.org/publications/TheTailAtScale.pdf)
+
+对冲适合可安全重复、允许由备用副本按同一语义读取的请求。两个副本若被共同下游卡住，备份也可能慢。启用时应共享原请求的 deadline，在备用资源仍有余量时使用，并单独限制备份数量。普通重试多发生在上一尝试已失败或超时之后，**Backoff（退避）**控制决定重试后还要等多久。对冲开始时，第一次调用可能仍在运行。 [gRPC Retry](https://grpc.io/docs/guides/retry/) · [重试、超时与预算](#重试超时与预算)
+
+#### 手推三个线上现象
+
+1. 促销时 `item:42` 的命中率接近 100%，数据库很闲，只有某一缓存分片 CPU 打满。为什么加长 TTL 帮助有限？
+2. 原本商品 42 的路由哈希为 50，环上是 A=15、B=45、C=80。加入 D=60 后，它去哪？若这是数据库分片，切流前还要确认什么？
+3. 网关接纳的 QPS 持平，但一个下游越来越慢，在途开始积压。优先检查什么？给慢请求直接加对冲，什么时候可能更糟？
+
+**答案**
+
+1. 压力来自大量命中撞到同一分片。查单键 QPS、该分片 CPU 和网卡。短 TTL 的 L1 或分散的读副本才有机会拦住这部分流量。
+2. 改去 D，因为 60 成为 50 顺时针遇到的首个节点。对数据库，还要确认 D 已有迁移完成的数据或合格副本，再启用新路由。
+3. 先追下游往返时延、错误率、在途数和排队时长。并发限制和负载卸载可以控制积压，持续失效时再看熔断条件。备用副本也慢、共享同一个故障下游或已经满载时，补发会进一步消耗容量。
+
+#### Jeff Dean: Achieving Rapid Response Times in Large Online Services
+
+共享集群（shared environment）有利于提高利用率。网络拥堵（network congestion）、后台任务（background activities）和前台流量突发（bursts of foreground activity）也会让不同作业彼此干扰。演讲用 “not just your jobs, but everyone else’s jobs, too” 提醒读者，延迟还会受同一集群上的其他任务影响。页面扇出的子请求越多，个别机器的抖动越可能出现在整页的尾延迟里。**容忍波动（tolerating variability）**能改善大规模服务的响应，也有机会减少为了压住抖动而单独预留的计算资源。 [Google Research 演讲页](https://research.google/pubs/achieving-rapid-response-times-in-large-online-services/) · [Berkeley 2012 原幻灯片](https://static.googleusercontent.com/media/research.google.com/en//people/jeff/Berkeley-Latency-Mar2012.pdf) · [原摘记链接，核对时返回 403](https://storage.googleapis.com/pub-tools-public-publication-data/pdf/44875.pdf)
+
+| 在哪里调整 | 演讲中的手段 |
+| --- | --- |
+| 日常安排（general good engineering practices） | 服务器队列按优先级调度（prioritized server queues），管理可能影响前台响应的后台活动。 |
+| 跨请求调整（cross-request adaptation） | 用负载均衡（load balancing）和细粒度分片（micro-partitioning）适应持续一段时间的负载变化。 |
+| 单次请求内调整（within-request adaptation） | 使用备份请求（backup requests）或带取消的备份请求（backup requests with cancellation）。若搜索等业务可以接受部分结果，可以停止等待某个子系统，并在缓存中把结果标为不完整（tainted partial results）。 |
 
 #### RobinHood: Tail Latency Aware Caching — Dynamic Reallocation from Cache-Rich to Cache-Poor, OSDI 2018
 
-https://www.usenix.org/conference/osdi18/presentation/berger
+一个页面需要同时查多个后端。拖住 P99 的次数可能集中在少数后端，单看某个请求属性或总体缓存命中率，很难判断哪个后端贡献最大。扇出方式、查询组合和流量变化都会改变整页最后在等谁。常见缓存分配指标包括命中率（hit ratio）、公平性（fairness）和未命中的取回代价（miss cost / retrieval latency）。这些指标能说明平均耗时或资源成本。RobinHood 追踪哪笔查询在拖住页面，再调整缓存容量，可与负载均衡、动态扩缩容和聚合服务（aggregation server）合用。 [RobinHood 论文与报告](https://www.usenix.org/conference/osdi18/presentation/berger)
 
-* 常规的长尾延迟优化思路
-  * 负载均衡、动态扩缩容、aggregation server
-    * State-of-the-art caching systems focus on hit ratio, fairness — not the P99
-  * 以上方法无法解决长尾，本质原因是 p99 latency 有以下特点：
-    * 后端间不均衡
-    * 可能与请求属性、cache hit rate无关
-    * 依赖多变的请求结构
-  * 本论文的方法与上述方法是 orthogonal 的
+RobinHood 先从一个时间窗口里挑出端到端延迟在 P98.5 到 P99.5 之间的请求，记为集合 `S`。对其中每个请求，找它最慢的一笔子查询，把该后端的 **RBC（Request Blocking Count）**加一。例子中若十笔近 P99 的页面请求里有七笔最后都在等库存服务，库存服务这里贡献 7。控制器读取 RBC，计算和执行缓存分区容量调整，把更多空间给经常拖住这些慢请求的后端。控制器和统计服务位于请求关键路径之外。RBC 服务用环形缓冲保留最近约一百万次请求的聚合软状态（soft state），重启可逐步重建。 [RobinHood §3，RBC 与控制器](https://www.usenix.org/system/files/osdi18-berger.pdf#page=6)
 
-* 常规的cache优化思路倾向于优化hit rate ~ latency avg、miss cost ~ retrieval latency，而本篇论文 Track “request blocking count” (RBC) for each backend，这个 metrics 直接描述长尾 latency p99
-  * RBC: 先选定 request set S (延迟在 P98.5 和 P99.5 之间的请求)，再 per backend 地统计大小
+重新分配空间本身需要时间。由此可以想到一种双层缓存做法，让热缓存分区的内存只增不减并用概率准入，让冷缓存承担淘汰。这是由调整延迟引出的方案草想。
 
-* RobinHood Controller
-  * ingests RBC
-  * calculates / enforces cache allocation
-  * fault tolerance
-    * not on request path
-    * RBC servers store only soft state (aggregated RBC from the last one million requests, in a ring buffer)
-* 其它思路
-  * delay of reallocating cache space
-    * 引申至双层cache：热cache的内存只增不减，概率插入；冷cache有淘汰
-* Measurement
-  * query hit/miss 时的性能都有不小的损失（Section 5.6）
+论文 §5.6 量了缓存命中与未命中两笔代价。与 OneRF 基线相比，分区大小变化最大的五个后端，缓存命中查询的 P99 上升 13–28%。缓存被挪走后，回源负载一旦上升，该后端未命中时也可能变慢。实验中查询量最少的后端最坏变为基线的 2.55 倍，查询量最高的五个后端增幅都在 61% 以内。与此同时，图 7 第一次延迟尖峰里，获得额外缓存的过载后端，其查询 P99 下降到基线的四分之一以下。评估整体得失要回到页面请求 P99。 [RobinHood §5.6 的 Query Hit / Miss Latency Overhead](https://www.usenix.org/system/files/osdi18-berger.pdf#page=13)
 
-* Discussion
-  * Non-convex miss curves
-  * Scaling RobinHood to more backend systems and higher request rates
-  * Interdependent backends
-  * Multiple webservices with shared backends
-  * Scenarios where cache repartitioning is not effective
-  * Performance goals beyond the P99
+论文还讨论了非凸未命中曲线（non-convex miss curves）、更多后端和更高请求率下的扩展、互相依赖的后端（interdependent backends）以及多个 Web 服务共享后端（shared backends）。也单独讨论缓存重分区何时收效甚微，以及目标换成其他分位数时怎么处理（performance goals beyond P99）。 [RobinHood §6](https://www.usenix.org/system/files/osdi18-berger.pdf#page=13)
 
 ### 支付架构
 

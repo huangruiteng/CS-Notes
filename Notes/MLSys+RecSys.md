@@ -2681,7 +2681,7 @@ PS架构的优势主要还是高可用(system efficiency)
 * 4.3 Consistent Hashing
   * 一致性hash和 key-range 的概念紧密相连
   * hash空间等分 nm 个范围
-  * 论文 Chord: A scalable peer-to-peer lookup protocol for Internet applications
+  * 论文 Chord: A scalable peer-to-peer lookup protocol for Internet applications。先用几个键和节点手推一圈，见[分片路由与一致性哈希](./Distributed-Systems.md#分片路由与一致性哈希)。
 
 * 4.5 Server Management
 
@@ -3086,7 +3086,7 @@ for prediction, label, img in zip(p,l,i):
      * **熔断与降级**：当下游服务不可用时，快速熔断，避免拖垮上游；启用降级方案（如返回热门列表）。
 
 2. **下游延时波动（Latency Variability）**
-   * **问题**：高并发下，下游服务的 P99 延迟尖刺会被放大（Tail at Scale）。假设一个请求需要扇出 $N$ 个子请求，如果每个子请求的 P99 是 $p$，则整体请求遇到慢节点的概率是 $1 - (1 - p)^N$。当 $N$ 很大时，长尾概率显著增加。
+   * **问题**：当一个请求要等齐 $N$ 个并行子请求，下游的延迟尖刺会被放大（Tail at Scale）。若各子请求独立地以概率 $p$ 超过同一个延迟门槛，至少一笔超过门槛的概率为 $1-(1-p)^N$。例如门槛是同分布子请求的 P99 时，$p$ 约为 0.01。 [手算扇出怎样放大长尾](./Distributed-Systems.md#从排队看过载与尾延迟)
    * **对策**：
      * **Backup Requests / Hedged Requests**：在请求发出一段时间后未收到响应，发送第二个请求，取最快返回的那个（参考 Jeff Dean 的 *The Tail at Scale*）。
      * **Timeouts**：设置合理的超时时间，避免无限等待。

@@ -180,6 +180,10 @@ class SentinelList:
 
 `_epoch` 负责发号，`_max_token` 是资源端的代次下限，单条操作记录中的 `rec[2]` 是该操作的执行代次。同代次再次碰到 `IN_FLIGHT` 会得到 `IN_FLIGHT_OTHER`，可以等结果或查询状态。`commit_write` 既检查资源端的代次下限，也检查这笔操作归谁执行。
 
+在表中第 2 步和第 3 步之间，B 若直接提交 `op-7`，其代次 `2` 会通过 `_fence`，却会因 `rec[2]` 仍是 `1` 而被拒绝。B 先调用 `begin_or_replay` 才完成对这笔操作的接手。A 即使早先已经拿到 `EXECUTE`，提交时仍要再检查一次，因为两次调用之间可能发生交接。
+
+租约到期时间只在 `acquire_lease` 检查。5 秒到期后，下一位 worker 可以领取，例子中它领取时才会抬高 `_max_token`。旧 token 调 `begin_or_replay` 会在查操作记录之前抛 `PermissionError`，已有回执也走同一入口校验。常驻 worker 可以在单次尝试的边界接住这个异常，结束该次尝试。同一个旧 token 再试仍会失败。
+
 下例使用 Python 3.10 起支持的 `X | None` 类型注解。
 
 ```python
