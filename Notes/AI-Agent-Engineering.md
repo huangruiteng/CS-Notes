@@ -43,7 +43,7 @@
 
 #### 为什么 Agent 需要 Sandbox
 
-AI 生成的代码不可信，必须在隔离环境中执行。Docker 容器共享宿主机内核，存在逃逸风险（如 CVE-2019-5736 runC 漏洞可获宿主机 root 权限）。Agent Sandbox 需要硬件级隔离（独立内核 + 独立内存 + 独立文件系统），同时保持毫秒级启动。
+AI 生成的代码应在隔离环境中执行。普通 Docker 容器共享宿主内核。历史上的 runC 漏洞 CVE-2019-5736 曾让受影响的容器进程有机会取得宿主 root 权限。面向不可信多租户代码，微虚机可用硬件虚拟化隔开 guest 内核和地址空间，并给每个任务配置独立的文件系统视图。高并发场景常追求毫秒级启动，实际验收还要量挂载和第一条命令可用的延迟。 [Docker Engine 隔离机制](https://docs.docker.com/engine/security/) · [Firecracker 隔离设计](https://github.com/firecracker-microvm/firecracker/blob/b148ba55e3d1f565569a8541a4549bd86c250eff/docs/design.md)
 
 **安全评测**：RedTeamCUA（ICLR 2026）在 hybrid sandbox 中测试 CUA 安全性，发现 Claude 3.7 Sonnet CUA 的攻击成功率（ASR）达 42.9%，最安全的 Operator 仍有 7.6% ASR。能力与安全必须分离评估。详见 [AI-Applied-Algorithms.md - Agent 评估与安全](./AI-Applied-Algorithms.md)
 
@@ -66,14 +66,24 @@ AI 生成的代码不可信，必须在隔离环境中执行。Docker 容器共�
 
 #### 方案对比
 
-| 方案 | 隔离技术 | 启动速度 | 镜像构建 | 关键取舍 |
-|------|---------|---------|---------|---------|
-| **e2b** | Firecracker microVM | <200ms，Snapshot resume <1s | 需 extract Docker→ext4 rootfs，流程复杂 | 安全性最高，Snapshot 能力强，但镜像构建麻烦 |
-| **k7** | Kata (Firecracker VMM) | 秒级 | 兼容 OCI/Dockerfile，极简 | 实现简单，但无法利用 Firecracker Snapshot |
-| **monty** | WASM | 0.06ms | 仅支持 Python 子集（无 class、sys 等） | 启动极快但语法支持太弱，实用性存疑 |
-| **Unikernel** | 单地址空间内核 | 极快 | 镜像极小 | 理论最优但多进程支持受限；UKL 方案保留 Linux 兼容但失去部分优势 |
+从程序打开一个文件的路径看，普通容器由宿主内核查路径，gVisor 由 Sentry 查，Firecracker 则由 guest 内核查。需要读盘时，guest 再通过虚拟设备请求宿主提供数据。共享目录、出网和 MCP 是另外授权的通道，例如 guest 对可写宿主共享目录的改动仍会写回宿主。 [KVM 与微虚机](./操作系统.md#kvm-与微虚机) · [共享目录实例](https://docs.docker.com/ai/sandboxes/architecture/)
 
-**调度**：K8s 不适合 agent sandbox（生命周期太短、太重）。e2b 自研轻量调度器（best-of-k 算法），k7 直接用 k3s。
+| 方案 | 执行与隔离边界 | 启动与环境准备 | 关键取舍 |
+| --- | --- | --- | --- |
+| 普通 Docker / runc | 宿主 Linux 处理系统调用，namespace 分视图，cgroup 限资源 | OCI 镜像就绪后直接起进程 | 部署开销小，多实例共用宿主内核。 [Docker](https://docs.docker.com/engine/security/) |
+| gVisor | 用户态应用内核 Sentry 处理 Linux 系统调用，按需请求受限宿主服务 | OCI 运行时，省去启动 guest Linux | 兼容性取决于 Sentry 的接口实现。 [gVisor](https://gvisor.dev/docs/architecture_guide/intro/#how-does-gvisor-provide-isolation) |
+| Firecracker | guest Linux 处理系统调用，宿主的 VMM（Virtual Machine Monitor）通过 KVM 运行 guest 并提供虚拟设备 | 准备 guest 内核和虚拟盘，可加载 VM 快照 | 精简的 virtio 磁盘、网络和 vsock 等设备适合批量创建 Linux 微虚机。 [Firecracker](https://github.com/firecracker-microvm/firecracker/blob/b148ba55e3d1f565569a8541a4549bd86c250eff/docs/design.md) |
+| QEMU + KVM | 同样由独立的 guest 内核处理系统调用 | 机器与设备模型选择更广 | 适合特定设备或系统兼容性需求。 [QEMU](https://www.qemu.org/docs/master/system/introduction.html#feature-overview) |
+| Kata Containers | 轻量 VM 里的 Linux 内核运行容器，可选 Firecracker 或 QEMU 等 VMM | 走 OCI / Kubernetes 接口 | 沿用容器交付方式，VM 与快照能力随选定后端和接入链路而定。 [Kata](https://github.com/kata-containers/kata-containers/blob/c04d0faf5866069e7a572a7a78844fbb6910ffd3/docs/design/virtualization.md#L1-L20) |
+| E2B | 每个沙箱一个 Firecracker microVM | 旧选型记录为启动 <200 ms、快照恢复 <1 s。旧构建链从 Docker 镜像提取 ext4 rootfs，再预置服务并取快照 | 把构建成本前移，换取可反复启动或恢复的模板。 [初版选型记录](https://gaocegege.com/Blog/genai/unikernel-agent) · [E2B 隔离说明](https://e2b.dev/security#isolation-and-tenancy) |
+| k7 | 按后端选 Kata + Firecracker、Kata + QEMU 或 k7d | OCI / Dockerfile 接入简洁，仓库报告的是具体后端的秒级就绪 | Firecracker 后端 `kfd` 未开放命名快照，QEMU 路线提供磁盘快照，k7d 支持内存与磁盘 CoW 分叉。 [固定版后端矩阵](https://github.com/Katakate/k7/blob/84515b75564abdcf36076d975b5b4bbe23fca387/README.md#L65-L98) |
+| AgentENV | Firecracker microVM，OverlayBD 与 ublk 承载存储和内存快照 | 可用 OCI 镜像或从已准备的模板启动 | 支持暂停、恢复和分叉，收益取决于等待时间、共享情况和写入量。 [快照分叉与资源复用](#agentenv-的快照分叉与资源复用) |
+| Monty | Rust 实现的受限 Python 解释器，经显式接口提供宿主能力，Wasm 可作为部署目标 | 无需 Linux 镜像，旧选型记录的解释器启动约 0.06 ms | 适合受限的 Python 计算和工具编排，兼容性取决于支持的语法、标准库和宿主接口。 [旧选型记录](https://gaocegege.com/Blog/genai/unikernel-agent) · [Pydantic Monty](https://pydantic.dev/articles/pydantic-monty) |
+| Unikernel | 应用和所需 OS 组件通常编译到单地址空间，可由 Firecracker 等 VMM 承载 | 面向单一应用做小镜像、快启动 | 多进程与兼容性取决于实现。UKL 保留较多 Linux 兼容性，也保留部分通用内核的复杂度。 [Unikraft](https://unikraft.org/guides/internals) · [UKL](https://arxiv.org/abs/2206.00789) |
+
+Monty 的早期选型记录曾把 `class` 和 `sys` 列为限制。后续官方材料已经列出简单类和部分 `sys` 接口。0.06 ms 是早期解释器启动数据，和 VM 内工具就绪属于不同测量点。 [Monty 语言限制，固定版本](https://github.com/pydantic/monty/blob/9574d7ed00b9707edd9a6b50d8a4fe9fc2e2e2f7/docs/limitations/language.md#L5-L23) · [Pydantic 发布文](https://pydantic.dev/articles/pydantic-monty#what-monty-actually-is)
+
+短任务的调度和路由开销占比更高。E2B 的旧版选址从候选节点抽取 k 台，再按负载选最优，即 best-of-k。k7 采用 k3s，端到端就绪还经过编排与运行时。 [E2B best-of-k 源码](https://github.com/e2b-dev/infra/blob/d79e4ca97205d304d8116a78d8f4d485bc644cfe/packages/api/internal/orchestrator/placement/placement_best_of_K.go#L106) · [k7 固定版后端矩阵](https://github.com/Katakate/k7/blob/84515b75564abdcf36076d975b5b4bbe23fca387/README.md#L65-L98)
 
 **镜像分发**：Modal 的 Lazy Loading 方案（FUSE 按需加载，按内存→本地 SSD→缓存→CDN→对象存储优先级请求数据）可将 8GB 镜像的拉取时间从分钟级降至秒级。
 
@@ -197,7 +207,7 @@ Browser 也采用独立 broker：cell 外控制 CDP，浏览器 sub-agent 只获
 
 **架构与关键机制**：
 * Firecracker microVM：硬件级隔离（独立内核 + 内存 + 文件系统），对应上节 Docker 共享内核的逃逸风险（runC CVE-2019-5736）；
-* 自研轻量调度器（best-of-k），不用 K8s——agent sandbox 生命周期太短、太重（见方案对比）；
+* 旧版使用自研轻量调度器（best-of-k）管理沙箱生命周期，针对大量短时任务缩短选址路径。与 k7 的编排取舍见[方案对比](#方案对比)。
 * Template 定义沙箱初始环境；Storage / Network / Commands 是独立能力面；
 * 形态：managed cloud + enterprise 客户自有基础设施部署；sandbox runtime 与 infra 均开源（Terraform，GCP / AWS）。
 
@@ -218,6 +228,70 @@ Browser 也采用独立 broker：cell 外控制 CDP，浏览器 sub-agent 只获
 * 与 Crabbox（lease + sync + evidence 控制面）对比：E2B 更偏执行底座，goal / evidence / quota 这类控制面语义仍需上层提供（呼应 LoopX）；
 * pause / resume + snapshot + auto-resume 是长任务跨 session 续跑的关键原语；
 * 自托管 + 开源 infra 是进企业的前提——数据不出客户云（呼应 4.2 开源商业化的托管模式）。
+
+#### AgentENV 的快照分叉与资源复用
+
+AgentENV 把执行状态保存下来，让运行资源按需占用。Agent 等模型时，可以暂停沙箱并释放运行实例的 CPU 和内存。要并行探索时，可以从同一中间状态启动多个子环境，免去重复安装、启动服务和重跑前缀。Kimi K3 在后训练和评测中使用普通容器、GPU 沙箱和 AgentENV 等运行环境。报告指出，部分场景的模型等待可占沙箱生命周期的 98%。实现细节以固定提交 `8b41edf` 为准，性能数字来自公开报告。 [Kimi K3 §5.3.2](https://arxiv.org/html/2607.24653v2#S5.SS3.SSS2) · [AgentENV 架构](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/docs/src/internals/architecture.md)
+
+##### 捕获、暂停与从快照启动
+
+OCI 镜像提供初始文件系统。AgentENV 的模板是一个可重复使用的起点，构建后指向已提交的快照。快照配对保存 `vm_state.bin` 中的 vCPU 和虚拟设备状态、guest 内存、根文件系统及挂载盘和卷的状态。磁盘和内存的旧数据由父层提供，增量捕获当前变化，详见[快照恢复与内存共享](./操作系统.md#同一快照怎样在宿主机上共享内存)。 [快照内容](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/docs/src/concepts/snapshots/index.md)
+
+| 操作 | 捕获之后的状态 |
+| --- | --- |
+| `aenv pause` / `aenv resume` | 保存原沙箱的暂停状态，编排器随后停掉运行实例。恢复沿用原沙箱 ID |
+| `aenv snapshot create` | 短暂停住 VM 来捕获。捕获完成后原沙箱可以继续运行，快照提交后可供新实例使用 |
+| `aenv start <snapshot>` | 从捕获点启动新沙箱，分配新沙箱 ID。捕获过的卷内容可用于创建新卷，原实例保留自己的卷 |
+
+```mermaid
+flowchart LR
+    Live["原沙箱运行中"] --> Capture["暂停 vCPU 并捕获同一时点"]
+    Capture --> State["VM 状态 · 内存增量 · 磁盘增量"]
+    State --> Publish["快照仓库先存产物<br/>再提交版本记录"]
+    State -->|捕获成功后| Source["原沙箱继续执行"]
+    Publish --> A["分支 A · 独立写入"]
+    Publish --> B["分支 B · 独立写入"]
+```
+
+集成测试刻意把**捕获时刻**和**发布时刻**错开。原沙箱写入 `base.txt` 后捕获 S1，恢复后再写 `after-first.txt`，随后才发布 S1。之后捕获并发布 S2。从 S1 启动的两个子沙箱看不到 `after-first.txt`，从 S2 启动的子沙箱能看到。捕获点决定版本内容，提交决定它何时能被新实例引用。 [集成测试](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/tests/integration/snapshot.rs#L313-L402) · [快照发布](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/src/snapshot/publish.rs#L32-L85) · [pause 的资源释放](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/src/orchestrator/service.rs#L1494-L1643)
+
+##### 哪些状态可以共用
+
+| 环境的共同来源 | 可复用的状态和前提 |
+| --- | --- |
+| 不同任务引用同一只读镜像层 | OverlayBD 按相同内容复用基底、依赖层或工具盘。镜像读取按需拉块，本地盘缓存热块 |
+| 同一模板快照启动 | 同一宿主机上的实例可共用只读内存设备和干净的宿主页缓存。改写的页按实例做写时复制（Copy-on-Write，CoW） |
+| 同一运行中的状态 fork | 子环境继承已启动的进程、已加载的内存和当前工作区，随后各自写入。已经分叉的工作集会逐步变成各自的私有状态 |
+
+共享按镜像层或快照引用发生。同一个仓库的两个任务能省多少，取决于实际引用的层、宿主位置和后续写入量。跨主机可以分发相同快照产物，各机分别持有自己的物理缓存。 [镜像与缓存设计](https://kvcache.ai/blog/agentenv-open-sourced/#maintaining-high-density-over-time) · [内存快照恢复](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/docs/src/internals/architecture.md#memory-snapshot-restore)
+
+BunshinRL 的独立实验用同一个 OSWorld 环境派生 16 个分支。原环境和所有分支合计 **17.8 GB（CRIU）、12.3 GB（AgentENV）、10.0 GB（BunshinRL）**。该实验中，AgentENV 每加一个分支的增量接近 BunshinRL，内存起点更高。评估分叉密度时，分别量源环境的固定占用和每增加一个分支的增量。 [BunshinRL §5.1 与图 12](https://arxiv.org/html/2611.10453v1#S5.SS4)
+
+##### 工作负载、资源倍率与成本
+
+这类负载间歇性地编译、跑测试、读写文件，也有等待模型的空档。不同任务的镜像和依赖差别很大，K3 训练和评测累计创建约 **5,122 万个沙箱，涉及 151 万个镜像**。发布文的倍率图来自 AgentENV 生产环境 **70 台节点**的高负载时段，覆盖约 **22.5 万个环境**。这批样本的任务构成、fork 比例、同模板比例和私有脏页分布未公开。 [K3 的规模与负载](https://arxiv.org/html/2607.24653v2#S5.SS3.SSS2) · [AgentENV 生产样本](https://kvcache.ai/blog/agentenv-open-sourced/#turning-resource-sparsity-into-a-cost-advantage)
+
+![高负载期间 CPU 与内存的配额／宿主实耗倍数](./AI-Agent-Engineering/agentenv-allocation-ratios.png)
+
+第一张图按发布文重绘。CPU 配额／实耗均值 **27.9×**、最低 **14.5×**，内存均值 **9.6×**、最低 **5.7×**。暂停释放运行资源，同快照共享干净页，DAMON Reclaim 和 Firecracker Balloon 回收部分 guest 内存，都会影响分母。即使没有共享，忽略宿主开销时，一个申请 8 GB、实际用 0.8 GB 的环境也能得到 10×。K3 另报实际负载最高 6.5× 内存超卖，两处缺少可配对的样本口径。要估计 fork 的独立贡献，可在同一任务、同一宿主和相同并发下比较有无共用快照，再看峰值内存和每个分支增量。 [用量统计与原图](https://kvcache.ai/blog/agentenv-open-sourced/#turning-resource-sparsity-into-a-cost-advantage) · [K3 §5.3.2](https://arxiv.org/html/2607.24653v2#S5.SS3.SSS2)
+
+![同一计费场景下 300 个 Agent 沙箱的月成本估算](./AI-Agent-Engineering/agentenv-monthly-cost.png)
+
+第二张图沿用作者的价格模型。300 个沙箱，每个 4 vCPU、8 GB，按 720 小时估算。用上一图的最低倍率，CPU 宿主实耗约为 1,200 ÷ 14.5 ≈ 83 vCPU，内存约为 2,400 ÷ 5.7 ≈ 421 GB，落入示例主机 128 vCPU、512 GiB 的容量内。作者以这台主机约 **¥15,300／月**估算，再与其他计费方式比较。正文给出的 **88.6%–96.8%** 是该模型下 AgentENV 的估算成本降幅，容器价格在图里作为参考。任务的空闲比例、并发写入和各服务如何计费，都会改变差距。 [成本原图及 2026-07-26 计价假设](https://kvcache.ai/blog/agentenv-open-sourced/#appendix-pricing-references-and-calculation-method)
+
+| 对外报告 | 读数口径 |
+| --- | --- |
+| **49 ms** | 已有模板启动或恢复的较快值 |
+| **133 ms** | 发布文与 K3 报告的较快快照耗时。固定版 README 另报快照与暂停低于 100 ms，两处缺少可配对的条件 |
+| **122 ms／子环境** | 并行扇出下摊到每个可执行子环境的较快值 |
+
+固定版基准有单独的热路径，测量前故意保留一个同快照实例以复用内存设备。进程和网络槽位也可预热。冷机、热机和跨节点启动时，记录从提交请求到第一条实际工具命令完成的 P95，可以把首次缺页、远端读取和路由开销算进去。 [发布文延迟数据](https://kvcache.ai/blog/agentenv-open-sourced/#today-we-are-officially-open-sourcing-agentenv) · [固定版 README](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/README.md#-why-agentenv) · [冷热路径基准源码](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/crates/benchmarks/benches/snapshot_benchmark.rs#L381-L450)
+
+##### 训练验收与故障恢复
+
+RepoFactory 定义题面、初态和验收器，AgentENV 承担工作区实例的创建、暂停和分叉。公开的 Miles 例子用 OpenEnv 对接 Terminal-Bench-2，GLM-4.7-Flash 每个 episode 跑一个微虚机，标准测试结果作为 GRPO 的 reward。K3 报告还给出从同一状态 fork 评分分支的用法。判分对本地文件的修改留在评分实例，远端数据库或外部接口的副作用仍须由应用隔离、读回或按幂等协议处理。 [环境到训练的链路](./Reinforcement-Learning.md#从可执行环境到-agent-rl) · [Miles 示例](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/docs/src/use-cases/miles.md) · [K3 分叉用法](https://arxiv.org/html/2607.24653v2#S5.SS3.SSS2)
+
+Gateway 和 Scheduler 管路由，调度器内存中的绑定可用节点心跳重建。节点进程仍持有设备登记、内核支持恢复时，重启 `uvm-ublk-daemon` 可接回原设备，期间 I/O 可能暂停。实现用 `group_commit_size=0` 确保顶层数据和索引在确认写入之前更新，满足该后台进程崩溃后的恢复前提。整台节点丢失后，从对象存储或共享文件系统里已提交的快照重建。可选 P2P 加速分发，快照仓库保存权威版本。跨节点恢复还需要 CPU、VMM、设备版本兼容，原连接可能需要重建。 [设备恢复与路由架构](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/docs/src/internals/architecture.md#daemon-restart-and-crash-recovery) · [P2P 快照](https://github.com/kvcache-ai/AgentENV/blob/8b41edf5e10b72c29da1a88f0fcef5c89f5f0605/docs/src/concepts/snapshots/p2p.md) · [Firecracker 快照约束](https://github.com/firecracker-microvm/firecracker/blob/b148ba55e3d1f565569a8541a4549bd86c250eff/docs/snapshotting/snapshot-support.md)
 
 #### 嵌套 `unshare` sandbox：为什么 Docker 里要放宽 seccomp / AppArmor
 
