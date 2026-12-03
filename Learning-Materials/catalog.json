@@ -10003,6 +10003,99 @@
       "queue_rank": 187
     },
     {
+      "material_ref": "material-sun-alan-interview-0z-vhbvbmuy",
+      "title": "孙宇晨 × 邵艾伦（薄肌版）：对话孙宇晨，年轻人如何抓住AI时代的机会？",
+      "sources": [
+        "https://www.youtube.com/watch?v=0Z-vhBvBmUY",
+        "https://x.com/AlanShao111/status/2108407966236020814",
+        "https://github.com/LeoLee0812/sunyuchen-alan-interview/blob/e4c2465f57c12c1678a5d34061fd1be2e1e58fa8/README.md"
+      ],
+      "tier": "B",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已核验主持人原帖和官方4:22:29视频页面；读第三方转写README、01/07/16章及11章前段。关注Claude Code记账/日报、MD与照片供不同Agent交接、职业机动性与先自由后财富观点；不是技术实证或投资/健康结论。未逐句回听原音、未读全部16章，完整字幕与转写准确性、健康/金融/历史/RSI说法未独立验证。",
+      "queue_rank": 408
+    },
+    {
+      "material_ref": "material-rsi-anything-2610-13912",
+      "title": "RSI-Anything：世界模型引导候选选择、反馈适应与策略—预测器组合验收",
+      "sources": [
+        "https://x.com/0xlogicrw/status/2109601836923822327",
+        "https://arxiv.org/html/2610.13912v1",
+        "https://github.com/Gen-Verse/RSI-Anything/blob/99dbf000a424b9033651b1096c5da2b6d5fa3865/README.md"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读原帖全文、论文v1方法/代码修复/GUI/规划与讨论选段、官方固定commit README/工作流/评测说明及代码修复图。固定coder、四候选筛一、相近测试预算下26.3%→29.2%→31.2%；更新触发与component/pair验收可转化为预测—实测账本和组合验收契约。建议先读§2.4–2.5、§3.1/§6.1、§5；未全文精读、未审计训练代码或复现，长期同任务共同演化未证实。",
+      "queue_rank": 173
+    },
+    {
+      "material_ref": "material-score-centering-2609-20807",
+      "title": "Score Centering Stabilizes Off-policy Reinforcement Learning：训推失配的漂移校正与重要性采样组合",
+      "sources": [
+        "https://arxiv.org/abs/2609.20807v1",
+        "https://arxiv.org/html/2609.20807v1",
+        "https://x.com/alacheng/status/2124073331402145908"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "历史v1全文/附录及图1/4证据保留；本次仅补读X/Aiolus解读及原论文题头摘要，机构Together AI。SC去drift不等于恢复on-policy梯度；OpenAI终极算法传闻未证实。代码图遮挡，未复现。选读§4/A1/A2与staleness反例。",
+      "queue_rank": 8
+    },
+    {
+      "material_ref": "material-cheekypint-meta-muse-wonder-20261013",
+      "title": "Cheeky Pint #35：Muse Wonder、个人 Agent 的模型产品化与 active memory/focus",
+      "sources": [
+        "https://x.com/michaelzsguo/status/2109756809993163051",
+        "https://cheekypint.transistor.fm/35",
+        "https://cheekypint.substack.com/p/muse-wonder-zuckerberg-and-wangs"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读分享原帖、Cheeky Pint #35官方节目入口及转录前27000字符，覆盖个人Agent案例、模型即产品、active memory/focus。转录100000字符截断；完整134分钟视频、中文字幕、后半场与独立评测未核验。A档：可转化为跨任务记忆使用、压缩保留、挫折后完成与主动介入的评测维度。嘉宾自报SOTA和VM安全并非独立证据。先读摘要及00:07:28/00:14:35相关段落即可。",
+      "queue_rank": 240
+    },
+    {
+      "material_ref": "material-anthropic-managed-agents-20260408",
+      "title": "Anthropic Managed Agents：brain/hands/session 解耦、可替换 harness 与持久事件接口",
+      "sources": [
+        "https://www.anthropic.com/engineering/managed-agents"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "full_text",
+      "note": "已读2026-04-08官方正文全文及4张架构图/接口表像素；外链docs、API/源码、安全审计与独立复现未读。A档：session事件日志、可替换harness与sandbox分离，恢复计算与保存事实各有职责；context管理可换而原事件可追溯，凭证通过resource绑定或vault/proxy。日志追加幂等不证明外部effect exactly-once。厂商报告p50 TTFT约降60%、p95降超过90%，不是任务成功率，缺原始对照。选读解耦章节、接口表与session/context章节，可转恢复故障矩阵和状态所有权检查表。",
+      "queue_rank": 15
+    },
+    {
+      "material_ref": "material-longharness-2610-13075",
+      "title": "LongHarness：证据—结论协同、EvidenceBank 修订生命周期与缺口驱动检索",
+      "sources": [
+        "https://arxiv.org/abs/2610.13075v1",
+        "https://arxiv.org/html/2610.13075v1"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读v1方法/实验与A–E、TeX主表和完整prompt，实际看图1–4像素；未运行实现、取得原始轨迹或独立复现。证据与结论分离，缺口驱动检索；读后注册、逐项接纳、revision新ID、旧ID失活，观察后更新结论。引用有效不保证源忠实，compute不校operand，全history不自动压缩。GLM同backbone V1/V2 60.2/61.1，QwenV2超Codex仅1.1pp；不同工具/预算，不代表商业原生模型排名或等成本因果收益。图4修正未采用案例与append-only消融有参考价值，conditional pipeline分母不同。S选读§2、B2–4、Table2/3、E/Fig4。",
+      "queue_rank": 163
+    },
+    {
+      "material_ref": "material-anthropic-scion-20261013",
+      "title": "Anthropic Scion：每日合并增长背后的源码控制、派生索引与分层缓存架构",
+      "sources": [
+        "https://www.anthropic.com/engineering/redesigning-source-control"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "full_text",
+      "note": "已读2026-10-13官方全文及6图像素；性能图顶部legend遮挡，源码/原始数据/独立复现未验。图中30401是Sep9单日，非整月日均或质量。Scion first-parent增量changeset与content-addressed blobs，tree/blame/history递推派生；不可变对象缓存、可变ref单rowCAS，服务端查询API、按需sparsecheckout、严格分层缓存。CPU/内存footprint200×缩减等为厂商报告，具体CIcheckout31→3.5s，不泛化为所有操作100×。postmerge/predeploy测试不等于取消审批或发布gate，特殊巨大在线monorepo方案非通用Git替代；摘要+Data structures/Scaling Scion选读。",
+      "queue_rank": 238
+    },
+    {
       "material_ref": "material-anthropic-roadmap-202107",
       "title": "Anthropic 2021 Concise Research Roadmap：编程助手、长记忆、工具使用 RL 与对齐的早期框架",
       "sources": [
@@ -10068,6 +10161,74 @@
       "read_scope": "recorded_review",
       "note": "Ch. 12–15；PDF 页 172–217，对应印刷页 163–208；Codex 已核对，用户未读完。 没有真实观测数据与明确 estimand 时先不读。需要实现时，先做 Ch. 12 与 Ch. 13 的同一数据双解，再读 Ch. 15 比较 propensity 用法；只有问题需要 structural nested model 时才进入 Ch. 14。",
       "queue_rank": 213
+    },
+    {
+      "material_ref": "material-intelligence-explosion-2609-36054",
+      "title": "AI研发自动化会触发智能爆炸吗：反馈增长模型、四类瓶颈与监督测量（公众号＋原论文）",
+      "sources": [
+        "https://mp.weixin.qq.com/s/7fIaHorzflJ591Nn-hIXfw",
+        "https://arxiv.org/abs/2609.36054v1",
+        "https://arxiv.org/pdf/2609.36054v1",
+        "https://www.anthropic.com/institute/measuring-pace-of-ai-development"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读公众号正文/作者页图片，原论文v1主文、SM增长模型/不确定性及相关脚注，检查图1/2完整像素；补查Anthropic的AL4/AL5与冻结任务篮子方法。价值是把研发自动化→有效劳动力→后继AI反馈，拆为收益递减、实验算力/数据、难自动化环节和串行耗时。r大于1及约1.5年十倍加速均有完全自动化等假设；“26%”为AI主导、人类监督，“数百万”是前沿机构条件估算。未重验原始数据、所有引用或Hinton“首篇”说法。优先读p4–5和p12–13，形成研发投入/成果/反馈耗时测量卡。",
+      "queue_rank": 177
+    },
+    {
+      "material_ref": "material-third-moment-openai-20261014",
+      "title": "Third Moment Research：外层harness监督、失败场景驱动改进与长程研究成本（OpenAI客户案例）",
+      "sources": [
+        "https://openai.com/zh-Hans-CN/index/third-moment-research/",
+        "https://openai.com/index/third-moment-research/"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读中英文官方客户案例五节及四步改进循环图完整像素。关注外层harness看轨迹决定重试/终止/转人工；行为→重复问题/相似性矩阵→合成环境→Codex改harness。回测约3小时→3–5分钟的报告轨迹揭示环境性能、轮询、token和context耦合；scoreboard以输出不变/同硬件验收。10,000并发/36–48小时与收益均为客户报告；数十万个为路线图，无原始数据、源码、独立复现或模型权重更新证据。优先读监督机制、回测案例与循环图，形成监督policy、场景验收与成本账本。",
+      "queue_rank": 123
+    },
+    {
+      "material_ref": "material-openai-maintenance-gpt6-20261014",
+      "title": "OpenAI 软件维护：生产证据清理、CI降本与AGENTS规则成对重放",
+      "sources": [
+        "https://x.com/copperforgeai/status/2110610938181325012",
+        "https://developers.openai.com/blog/maintaining-software-with-the-gpt-6-family"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读原帖主文和配图像素，并追读OpenAI 2026-10-14官方文章全文、维护提示词与成本图的文字数据；未核验内部PR、生产遥测或独立复现，成本图未做像素检查。重点是死代码证据链、保留killswitch、间接引用与跨服务依赖、Permanent开关转人工、CI按日节省量排序，以及同仓库快照/模型仅改一条AGENTS规则的成对重放。1400+PR/800k行、镜像48%、CPU约0.42%与CI收益是作者报告；零观测调用不等于永远无用途，AGENTS提示是实验建议而非已证实增益。A：优先读规则对照与分阶段维护方法，转成一页证据/风险/收益检查表；工程参考进入ranked backlog，不挤占前沿研究与基础选读。",
+      "queue_rank": 118
+    },
+    {
+      "material_ref": "material-sac-littleprince-2109962425512734739",
+      "title": "Sac《小王子：星辰之旅》：Opus、Tripo与Blender的3D游戏创作案例",
+      "sources": [
+        "https://x.com/Saccc_c/status/2109962425512734739",
+        "https://littleprince.dev/"
+      ],
+      "tier": "B",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读Sac于2026-10-13发布的原帖主文及littleprince.dev首页文字。作者称花16天用Opus 5.5结合Tripo、Blender，将《小王子》做成可探索星球的3D剧情游戏，计划后续开源项目与制作流程；模型分工、耗时及完成度为作者自述，未核验源码或制作记录。首页有开始旅程入口并建议Chrome/Edge；读取时画面准备0%。视频、游戏场景像素、完整玩法、性能与成本未核验。B：AI辅助3D创作与多工具交付的产品案例，先存ranked backlog；待公开制作流程/源码后再拆解资产、场景与交互工作流，不挤占当前研究及基础首读。",
+      "queue_rank": 416
+    },
+    {
+      "material_ref": "material-beating-mengxing-founder-diligence-20261015",
+      "title": "创业履历与投资尽调：动察对孟醒及相关项目的评论（争议待核验）",
+      "sources": [
+        "https://mp.weixin.qq.com/s/WuWV8DElwr6KZc5p49sgOA",
+        "https://www.5ycap.com/team",
+        "https://elsewhere.news/zh/elsewhere/elsewhere-1786673275421"
+      ],
+      "tier": "B",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读取公众号返回的完整正文（12,708字符），并核对5Y Capital官方团队页及elsewhere原访谈介绍；未听访谈全音视频，未核验完整判决、融资文件及文中全部履历细节，配图未逐张读取。文章是带鲜明立场的争议评论，不能将其融资报道、责任指控或动机推断写成已证实事实。可转化为创业/投资尽调框架：区分头衔与实际贡献，按时间线核对交付及交接责任，区分能力、诚信与共享基础设施信任。B档标准价值背景材料，与当前技术主线相关性间接，进入ranked_backlog尾部，保持Top30顺序；该位置为本次有界处置，不代表全面重排。",
+      "queue_rank": 418
     },
     {
       "material_ref": "material-tisonkun-blog-ai-native-coding-20261016",
@@ -10154,97 +10315,16 @@
       "queue_rank": null
     },
     {
-      "material_ref": "material-longharness-2610-13075",
-      "title": "LongHarness：证据—结论协同、EvidenceBank 修订生命周期与缺口驱动检索",
+      "material_ref": "material-anthropic-infrastructure-noise-20260205",
+      "title": "Agent 评测的基础设施噪声：资源配额、硬上限与分数的混杂",
       "sources": [
-        "https://arxiv.org/abs/2610.13075v1",
-        "https://arxiv.org/html/2610.13075v1"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读v1方法/实验与A–E、TeX主表和完整prompt，实际看图1–4像素；未运行实现、取得原始轨迹或独立复现。证据与结论分离，缺口驱动检索；读后注册、逐项接纳、revision新ID、旧ID失活，观察后更新结论。引用有效不保证源忠实，compute不校operand，全history不自动压缩。GLM同backbone V1/V2 60.2/61.1，QwenV2超Codex仅1.1pp；不同工具/预算，不代表商业原生模型排名或等成本因果收益。图4修正未采用案例与append-only消融有参考价值，conditional pipeline分母不同。S选读§2、B2–4、Table2/3、E/Fig4。",
-      "queue_rank": 163
-    },
-    {
-      "material_ref": "material-rsi-anything-2610-13912",
-      "title": "RSI-Anything：世界模型引导候选选择、反馈适应与策略—预测器组合验收",
-      "sources": [
-        "https://x.com/0xlogicrw/status/2109601836923822327",
-        "https://arxiv.org/html/2610.13912v1",
-        "https://github.com/Gen-Verse/RSI-Anything/blob/99dbf000a424b9033651b1096c5da2b6d5fa3865/README.md"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读原帖全文、论文v1方法/代码修复/GUI/规划与讨论选段、官方固定commit README/工作流/评测说明及代码修复图。固定coder、四候选筛一、相近测试预算下26.3%→29.2%→31.2%；更新触发与component/pair验收可转化为预测—实测账本和组合验收契约。建议先读§2.4–2.5、§3.1/§6.1、§5；未全文精读、未审计训练代码或复现，长期同任务共同演化未证实。",
-      "queue_rank": 173
-    },
-    {
-      "material_ref": "material-score-centering-2609-20807",
-      "title": "Score Centering Stabilizes Off-policy Reinforcement Learning：训推失配的漂移校正与重要性采样组合",
-      "sources": [
-        "https://arxiv.org/abs/2609.20807v1",
-        "https://arxiv.org/html/2609.20807v1",
-        "https://x.com/alacheng/status/2124073331402145908"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "历史v1全文/附录及图1/4证据保留；本次仅补读X/Aiolus解读及原论文题头摘要，机构Together AI。SC去drift不等于恢复on-policy梯度；OpenAI终极算法传闻未证实。代码图遮挡，未复现。选读§4/A1/A2与staleness反例。",
-      "queue_rank": 8
-    },
-    {
-      "material_ref": "material-anthropic-managed-agents-20260408",
-      "title": "Anthropic Managed Agents：brain/hands/session 解耦、可替换 harness 与持久事件接口",
-      "sources": [
-        "https://www.anthropic.com/engineering/managed-agents"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "full_text",
-      "note": "已读2026-04-08官方正文全文及4张架构图/接口表像素；外链docs、API/源码、安全审计与独立复现未读。A档：session事件日志、可替换harness与sandbox分离，恢复计算与保存事实各有职责；context管理可换而原事件可追溯，凭证通过resource绑定或vault/proxy。日志追加幂等不证明外部effect exactly-once。厂商报告p50 TTFT约降60%、p95降超过90%，不是任务成功率，缺原始对照。选读解耦章节、接口表与session/context章节，可转恢复故障矩阵和状态所有权检查表。",
-      "queue_rank": 15
-    },
-    {
-      "material_ref": "material-anthropic-scion-20261013",
-      "title": "Anthropic Scion：每日合并增长背后的源码控制、派生索引与分层缓存架构",
-      "sources": [
-        "https://www.anthropic.com/engineering/redesigning-source-control"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "full_text",
-      "note": "已读2026-10-13官方全文及6图像素；性能图顶部legend遮挡，源码/原始数据/独立复现未验。图中30401是Sep9单日，非整月日均或质量。Scion first-parent增量changeset与content-addressed blobs，tree/blame/history递推派生；不可变对象缓存、可变ref单rowCAS，服务端查询API、按需sparsecheckout、严格分层缓存。CPU/内存footprint200×缩减等为厂商报告，具体CIcheckout31→3.5s，不泛化为所有操作100×。postmerge/predeploy测试不等于取消审批或发布gate，特殊巨大在线monorepo方案非通用Git替代；摘要+Data structures/Scaling Scion选读。",
-      "queue_rank": 238
-    },
-    {
-      "material_ref": "material-cheekypint-meta-muse-wonder-20261013",
-      "title": "Cheeky Pint #35：Muse Wonder、个人 Agent 的模型产品化与 active memory/focus",
-      "sources": [
-        "https://x.com/michaelzsguo/status/2109756809993163051",
-        "https://cheekypint.transistor.fm/35",
-        "https://cheekypint.substack.com/p/muse-wonder-zuckerberg-and-wangs"
+        "https://www.anthropic.com/engineering/infrastructure-noise"
       ],
       "tier": "A",
       "lifecycle": "candidate",
       "read_scope": "recorded_review",
-      "note": "已读分享原帖、Cheeky Pint #35官方节目入口及转录前27000字符，覆盖个人Agent案例、模型即产品、active memory/focus。转录100000字符截断；完整134分钟视频、中文字幕、后半场与独立评测未核验。A档：可转化为跨任务记忆使用、压缩保留、挫折后完成与主动介入的评测维度。嘉宾自报SOTA和VM安全并非独立证据。先读摘要及00:07:28/00:14:35相关段落即可。",
-      "queue_rank": 240
-    },
-    {
-      "material_ref": "material-sun-alan-interview-0z-vhbvbmuy",
-      "title": "孙宇晨 × 邵艾伦（薄肌版）：对话孙宇晨，年轻人如何抓住AI时代的机会？",
-      "sources": [
-        "https://www.youtube.com/watch?v=0Z-vhBvBmUY",
-        "https://x.com/AlanShao111/status/2108407966236020814",
-        "https://github.com/LeoLee0812/sunyuchen-alan-interview/blob/e4c2465f57c12c1678a5d34061fd1be2e1e58fa8/README.md"
-      ],
-      "tier": "B",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已核验主持人原帖和官方4:22:29视频页面；读第三方转写README、01/07/16章及11章前段。关注Claude Code记账/日报、MD与照片供不同Agent交接、职业机动性与先自由后财富观点；不是技术实证或投资/健康结论。未逐句回听原音、未读全部16章，完整字幕与转写准确性、健康/金融/历史/RSI说法未独立验证。",
-      "queue_rank": 408
+      "note": "已读官方文章正文与报告数字；图像、原始数据与独立复现未核验。相同model/harness/task改变资源配置，Terminal-Bench 1×到3×的故障率下降但分数差未超噪声；更宽资源也会改变可用策略，不能把消除故障等同能力提升。6pp及3×是作者特定实验，不是通用阈值。先读How we got here、Other sources of variance、What we recommend，约15分钟；形成CPU/RAM保证值与硬上限、并发、临时盘、timeout/latency和故障开销的匹配表，再读自身完整轨迹。",
+      "queue_rank": 46
     },
     {
       "material_ref": "material-scaling-discovery-forgetting-2610-20563",
@@ -10261,31 +10341,6 @@
       "queue_rank": 25
     },
     {
-      "material_ref": "material-third-moment-openai-20261014",
-      "title": "Third Moment Research：外层harness监督、失败场景驱动改进与长程研究成本（OpenAI客户案例）",
-      "sources": [
-        "https://openai.com/zh-Hans-CN/index/third-moment-research/",
-        "https://openai.com/index/third-moment-research/"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读中英文官方客户案例五节及四步改进循环图完整像素。关注外层harness看轨迹决定重试/终止/转人工；行为→重复问题/相似性矩阵→合成环境→Codex改harness。回测约3小时→3–5分钟的报告轨迹揭示环境性能、轮询、token和context耦合；scoreboard以输出不变/同硬件验收。10,000并发/36–48小时与收益均为客户报告；数十万个为路线图，无原始数据、源码、独立复现或模型权重更新证据。优先读监督机制、回测案例与循环图，形成监督policy、场景验收与成本账本。",
-      "queue_rank": 123
-    },
-    {
-      "material_ref": "material-anthropic-infrastructure-noise-20260205",
-      "title": "Agent 评测的基础设施噪声：资源配额、硬上限与分数的混杂",
-      "sources": [
-        "https://www.anthropic.com/engineering/infrastructure-noise"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读官方文章正文与报告数字；图像、原始数据与独立复现未核验。相同model/harness/task改变资源配置，Terminal-Bench 1×到3×的故障率下降但分数差未超噪声；更宽资源也会改变可用策略，不能把消除故障等同能力提升。6pp及3×是作者特定实验，不是通用阈值。先读How we got here、Other sources of variance、What we recommend，约15分钟；形成CPU/RAM保证值与硬上限、并发、临时盘、timeout/latency和故障开销的匹配表，再读自身完整轨迹。",
-      "queue_rank": 46
-    },
-    {
       "material_ref": "material-terminal-rsi-2610-22192",
       "title": "Terminal-RSI：验证轨迹重写、critic继承与按轮次信用分配的递归训练",
       "sources": [
@@ -10298,6 +10353,20 @@
       "read_scope": "recorded_review",
       "note": "已读项目页、arXiv2610.22192v1主文§1–5及TeX A/B/C/E/F/H，实际看总体框架、Fig4/6和embedding案例图；D/G完整证明诊断、其余图/原始日志/代码/权重/复现未核验。S：actor-only已验证native replay与critic继承PPO交替；TB-GAE跳observation且仅跨turn衰减，SPR用strict-success offset+饱和partial credit。RPR1记录为unit-clock standard GAE，不能归因TB-GAE在线收益；4352轨迹失败奖励份额50.09→28.72%是离线重评分。作者报TB4/2.1/3/Hard=19.84/86.52/16.95/79%，Mean@3非pass@3/训练种子，前沿reference与历史manifest尚未完整对账。LHTB0.21→0.37且0→5/46 strict，SWR1003→6%后续平台。优先§2.1–2.3、3.3/5及E/F，转参数交接/信用时钟/完成奖励验收卡；列Top10，保留其他相对顺序。",
       "queue_rank": 169
+    },
+    {
+      "material_ref": "material-perplexity-space-execution-identity-20261014",
+      "title": "Perplexity SPACE：执行身份绑定、旧执行隔离与长连接恢复",
+      "sources": [
+        "https://x.com/perplexity_ai/status/2110400881028149315",
+        "https://www.perplexity.ai/hub/blog/how-space-routes-requests-to-the-right-sandbox-execution",
+        "https://www.perplexity.ai/uk/hub/blog/how-space-routes-requests-to-the-right-sandbox-execution"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读Perplexity原帖/3条可见回复，并读官方uk公开版本正文、与官方英文索引及原帖核对；canonical遇验证墙，6图像素、SPACE/竞品源码、部署和独立测试未读。A：稳定sandboxID不同于execution generation；短期Ed25519 capability绑定执行/placement/access，接收端比对durable runtime，旧流按identity epoch撤销。120s+最多15s时钟allowance不等于全局瞬时撤权；旧cap与尚未知retirement的旧receiver仍可能匹配。RefreshRoute仅同sandbox代次错误，eligible operation重建一次，cache替换绑定旧route且不续callerexpiry，不保证任意写重放。millions/day、低于0.0002%及竞品比较均为厂商报告。第40位ranked_backlog，Managed Agents之后；可转执行身份/旧流/恢复反例矩阵，当前摘要足够。",
+      "queue_rank": 217
     },
     {
       "material_ref": "material-cope-action-forecasting-2610-20597",
@@ -10316,21 +10385,6 @@
       "queue_rank": 170
     },
     {
-      "material_ref": "material-intelligence-explosion-2609-36054",
-      "title": "AI研发自动化会触发智能爆炸吗：反馈增长模型、四类瓶颈与监督测量（公众号＋原论文）",
-      "sources": [
-        "https://mp.weixin.qq.com/s/7fIaHorzflJ591Nn-hIXfw",
-        "https://arxiv.org/abs/2609.36054v1",
-        "https://arxiv.org/pdf/2609.36054v1",
-        "https://www.anthropic.com/institute/measuring-pace-of-ai-development"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读公众号正文/作者页图片，原论文v1主文、SM增长模型/不确定性及相关脚注，检查图1/2完整像素；补查Anthropic的AL4/AL5与冻结任务篮子方法。价值是把研发自动化→有效劳动力→后继AI反馈，拆为收益递减、实验算力/数据、难自动化环节和串行耗时。r大于1及约1.5年十倍加速均有完全自动化等假设；“26%”为AI主导、人类监督，“数百万”是前沿机构条件估算。未重验原始数据、所有引用或Hinton“首篇”说法。优先读p4–5和p12–13，形成研发投入/成果/反馈耗时测量卡。",
-      "queue_rank": 177
-    },
-    {
       "material_ref": "material-mrt-sequential-causal-excursion-20261017",
       "title": "微随机试验（MRT）：序贯决策点、causal excursion effect 与历史策略依赖",
       "sources": [
@@ -10342,72 +10396,6 @@
       "read_scope": "recorded_review",
       "note": "Codex选读PDF9–12、14–16、34–39、43–46、54–56相关段落，未读透附录/代码或复验，用户未读完。数字干预论文：定义eligible决策点、已知随机概率、近端/远端结果和历史策略依赖；MRT不等于单checkpoint fork。先读What If识别与长程干预；仅多决策点随机化成为真实工作时再读式(1)–(2)、WCLS和validity，45–60分钟。当前由摘要覆盖，暂不实现估计器。",
       "queue_rank": 214
-    },
-    {
-      "material_ref": "material-openai-maintenance-gpt6-20261014",
-      "title": "OpenAI 软件维护：生产证据清理、CI降本与AGENTS规则成对重放",
-      "sources": [
-        "https://x.com/copperforgeai/status/2110610938181325012",
-        "https://developers.openai.com/blog/maintaining-software-with-the-gpt-6-family"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读原帖主文和配图像素，并追读OpenAI 2026-10-14官方文章全文、维护提示词与成本图的文字数据；未核验内部PR、生产遥测或独立复现，成本图未做像素检查。重点是死代码证据链、保留killswitch、间接引用与跨服务依赖、Permanent开关转人工、CI按日节省量排序，以及同仓库快照/模型仅改一条AGENTS规则的成对重放。1400+PR/800k行、镜像48%、CPU约0.42%与CI收益是作者报告；零观测调用不等于永远无用途，AGENTS提示是实验建议而非已证实增益。A：优先读规则对照与分阶段维护方法，转成一页证据/风险/收益检查表；工程参考进入ranked backlog，不挤占前沿研究与基础选读。",
-      "queue_rank": 118
-    },
-    {
-      "material_ref": "material-perplexity-space-execution-identity-20261014",
-      "title": "Perplexity SPACE：执行身份绑定、旧执行隔离与长连接恢复",
-      "sources": [
-        "https://x.com/perplexity_ai/status/2110400881028149315",
-        "https://www.perplexity.ai/hub/blog/how-space-routes-requests-to-the-right-sandbox-execution",
-        "https://www.perplexity.ai/uk/hub/blog/how-space-routes-requests-to-the-right-sandbox-execution"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读Perplexity原帖/3条可见回复，并读官方uk公开版本正文、与官方英文索引及原帖核对；canonical遇验证墙，6图像素、SPACE/竞品源码、部署和独立测试未读。A：稳定sandboxID不同于execution generation；短期Ed25519 capability绑定执行/placement/access，接收端比对durable runtime，旧流按identity epoch撤销。120s+最多15s时钟allowance不等于全局瞬时撤权；旧cap与尚未知retirement的旧receiver仍可能匹配。RefreshRoute仅同sandbox代次错误，eligible operation重建一次，cache替换绑定旧route且不续callerexpiry，不保证任意写重放。millions/day、低于0.0002%及竞品比较均为厂商报告。第40位ranked_backlog，Managed Agents之后；可转执行身份/旧流/恢复反例矩阵，当前摘要足够。",
-      "queue_rank": 217
-    },
-    {
-      "material_ref": "material-weiyong-fde-delivery-economics-2111798398668136528",
-      "title": "唯庸的FDE业务复盘：分期验证、交付边界与全成本报价",
-      "sources": [
-        "https://x.com/weiyong_wang/status/2111798398668136528"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "full_text",
-      "note": "已读2026-10-18原帖展开全文及3张配图像素；履历、约200单／百万营收／不足10%结余、客户复购均为作者自述，未核账目或客户验收，图中文字部分遮挡、合同打码。价值在付费验证后再开发、分期扩范围、按量调用与维护成本分列；20万元／一个月上限及收款比例只是其做法，成本加成不等于销售利润率。A/high_value，摘要先读；可转为企业AI交付验收和成本清单，放经营问题后的ranked backlog，不占Top30。",
-      "queue_rank": 253
-    },
-    {
-      "material_ref": "material-sac-littleprince-2109962425512734739",
-      "title": "Sac《小王子：星辰之旅》：Opus、Tripo与Blender的3D游戏创作案例",
-      "sources": [
-        "https://x.com/Saccc_c/status/2109962425512734739",
-        "https://littleprince.dev/"
-      ],
-      "tier": "B",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读Sac于2026-10-13发布的原帖主文及littleprince.dev首页文字。作者称花16天用Opus 5.5结合Tripo、Blender，将《小王子》做成可探索星球的3D剧情游戏，计划后续开源项目与制作流程；模型分工、耗时及完成度为作者自述，未核验源码或制作记录。首页有开始旅程入口并建议Chrome/Edge；读取时画面准备0%。视频、游戏场景像素、完整玩法、性能与成本未核验。B：AI辅助3D创作与多工具交付的产品案例，先存ranked backlog；待公开制作流程/源码后再拆解资产、场景与交互工作流，不挤占当前研究及基础首读。",
-      "queue_rank": 416
-    },
-    {
-      "material_ref": "material-beating-mengxing-founder-diligence-20261015",
-      "title": "创业履历与投资尽调：动察对孟醒及相关项目的评论（争议待核验）",
-      "sources": [
-        "https://mp.weixin.qq.com/s/WuWV8DElwr6KZc5p49sgOA",
-        "https://www.5ycap.com/team",
-        "https://elsewhere.news/zh/elsewhere/elsewhere-1786673275421"
-      ],
-      "tier": "B",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读取公众号返回的完整正文（12,708字符），并核对5Y Capital官方团队页及elsewhere原访谈介绍；未听访谈全音视频，未核验完整判决、融资文件及文中全部履历细节，配图未逐张读取。文章是带鲜明立场的争议评论，不能将其融资报道、责任指控或动机推断写成已证实事实。可转化为创业/投资尽调框架：区分头衔与实际贡献，按时间线核对交付及交接责任，区分能力、诚信与共享基础设施信任。B档标准价值背景材料，与当前技术主线相关性间接，进入ranked_backlog尾部，保持Top30顺序；该位置为本次有界处置，不代表全面重排。",
-      "queue_rank": 418
     },
     {
       "material_ref": "material-vctbtc-sun-market-interview-2111144673092030556",
@@ -10450,20 +10438,6 @@
       "queue_rank": 426
     },
     {
-      "material_ref": "material-wechat-wfgwrtus58ag1uq4zbcwna",
-      "title": "DiscoveryRSI：研究假设树、贡献归因训练与固定模型的 Harness Replay",
-      "sources": [
-        "https://mp.weixin.qq.com/s/WfgWRtus58AG1UQ4ZBCWnA",
-        "https://arxiv.org/html/2610.23839v1",
-        "https://github.com/Gen-Verse/DiscoveryRSI/blob/8f7214865548bc9b48170aa844e205341d24c4b9/README.md"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读公众号正文，选读论文v1的方法、训练与主要结果，核对固定README并查看研究流程图；未看直播、完整附录或复现训练。版本化假设连同检验方案与证据，分别用于贡献归因训练及固定模型的harness replay。4.86→5.39是自动评分；6.3%是回溯文献关联，不是未来采纳或科学证实。公众号称电池300 episodes，论文当前正文为200，保留差异。亲读§3.3–3.5与§7，转成假设—证据—判据记录和同模型、同预算验收。",
-      "queue_rank": 166
-    },
-    {
       "material_ref": "material-wechat-i6zbyek3ii8py6upixg91q",
       "title": "从联想记忆推导 Transformer：外积、干扰、MLP 与 softmax 容量",
       "sources": [
@@ -10477,19 +10451,30 @@
       "queue_rank": 189
     },
     {
-      "material_ref": "material-kolab-human-agent-collaboration-2610-21109",
-      "title": "Kolab：长程人机协作中的产物采用、修改、拒绝与质量评测（南晚 X 线索）",
+      "material_ref": "material-weiyong-fde-delivery-economics-2111798398668136528",
+      "title": "唯庸的FDE业务复盘：分期验证、交付边界与全成本报价",
       "sources": [
-        "https://x.com/snwiki238337/status/2111984438758522966",
-        "https://arxiv.org/html/2610.21109v1",
-        "https://arxiv.org/abs/2610.21109",
-        "https://minnesotanlp.github.io/kolab/"
+        "https://x.com/weiyong_wang/status/2111798398668136528"
       ],
       "tier": "A",
       "lifecycle": "candidate",
+      "read_scope": "full_text",
+      "note": "已读2026-10-18原帖展开全文及3张配图像素；履历、约200单／百万营收／不足10%结余、客户复购均为作者自述，未核账目或客户验收，图中文字部分遮挡、合同打码。价值在付费验证后再开发、分期扩范围、按量调用与维护成本分列；20万元／一个月上限及收款比例只是其做法，成本加成不等于销售利润率。A/high_value，摘要先读；可转为企业AI交付验收和成本清单，放经营问题后的ranked backlog，不占Top30。",
+      "queue_rank": 253
+    },
+    {
+      "material_ref": "material-wechat-wfgwrtus58ag1uq4zbcwna",
+      "title": "DiscoveryRSI：研究假设树、贡献归因训练与固定模型的 Harness Replay",
+      "sources": [
+        "https://mp.weixin.qq.com/s/WfgWRtus58AG1UQ4ZBCWnA",
+        "https://arxiv.org/html/2610.23839v1",
+        "https://github.com/Gen-Verse/DiscoveryRSI/blob/8f7214865548bc9b48170aa844e205341d24c4b9/README.md"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
       "read_scope": "recorded_review",
-      "note": "已读 X 官方嵌入开头与配图像素，追核 Kolab v1 摘要、§1/3/4.1/5、Table 2–6及项目页；X长文余部、附录与录屏未完整读，未复现。50人/40职业、约115小时工作流，以 Adopt/Modify/Reject 和人评质量区分产物生成与实际采用；注意预测窗口防未来泄漏、类不平衡、GPT子样本及相关性边界。当前代码/数据按钮仍TBD。A档：助手先读，供协作评测与产物消费记录设计；不替代自主任务和因果评测。",
-      "queue_rank": 229
+      "note": "已读公众号正文，选读论文v1的方法、训练与主要结果，核对固定README并查看研究流程图；未看直播、完整附录或复现训练。版本化假设连同检验方案与证据，分别用于贡献归因训练及固定模型的harness replay。4.86→5.39是自动评分；6.3%是回溯文献关联，不是未来采纳或科学证实。公众号称电池300 episodes，论文当前正文为200，保留差异。亲读§3.3–3.5与§7，转成假设—证据—判据记录和同模型、同预算验收。",
+      "queue_rank": 166
     },
     {
       "material_ref": "material-wechat-qe6qs3-lwrji7jjphy5zug",
@@ -10506,32 +10491,19 @@
       "queue_rank": 254
     },
     {
-      "material_ref": "material-google-ax-agent-orchestrator-20260922",
-      "title": "Google AX：声明式 Agent Executor、可恢复 Task 与 Workspace/Sandbox 边界",
+      "material_ref": "material-kolab-human-agent-collaboration-2610-21109",
+      "title": "Kolab：长程人机协作中的产物采用、修改、拒绝与质量评测（南晚 X 线索）",
       "sources": [
-        "https://mp.weixin.qq.com/s/7FT9YjFXVpijZ95q0i5ctQ",
-        "https://github.com/google/ax/blob/d8ed0fe38bceb7842d3c47817d53d16ccdfcb601/README.md",
-        "https://github.com/google/ax/blob/0f085aa063db6de888e37def7a8943f7901e6c1e/DESIGN.md"
+        "https://x.com/snwiki238337/status/2111984438758522966",
+        "https://arxiv.org/html/2610.21109v1",
+        "https://arxiv.org/abs/2610.21109",
+        "https://minnesotanlp.github.io/kolab/"
       ],
       "tier": "A",
       "lifecycle": "candidate",
       "read_scope": "recorded_review",
-      "note": "沿用远端既有阅读记录（原 read_scope：full_text）；本次同步只核对完整公开卡片，未重新阅读全文。已完整读取公众号正文，并核对 google/ax v0.3.0 与当前 main 的 README、DESIGN、concepts、manifests、roadmap/networking；未部署或复现。AX 把 Task、Workspace、Model、sandbox 与 suspend/resume 做成声明式执行底座；v0.3.0 还含 Gateway 和 Redis Streams controller，当前 main 已移除二者并改写调节路径。官方“数十亿任务”和公众号“亚秒恢复”缺少本次可核验 benchmark。A档高价值，先读助手摘要；设计 executor/substrate 时再对照两版官方文档。",
-      "queue_rank": 210
-    },
-    {
-      "material_ref": "material-aide2-recursive-self-improvement-2609-26457",
-      "title": "AIDE²：固定成本、二阶泛化与尚未点燃的递归 Harness 改进",
-      "sources": [
-        "https://www.weco.ai/blog/first-evidence-of-recursive-self-improvement",
-        "https://arxiv.org/html/2609.26457v1",
-        "https://github.com/WecoAI/aideml/blob/ad73d227af481bea3de06f884f41b2993dd6453a/README.md"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "沿用远端既有阅读记录（原 read_scope：full_text）；本次同步只核对完整公开卡片，未重新阅读全文。已完整读取 Weco 博客和 arXiv v1 正文、Appendix A–E、图表，并核对 WecoAI 公开仓库；未取得 AIDE²/AIDE85 代码、selection task 明细、完整轨迹或原始数据，未复现。主运行 100 步接受 7 次 Harness 重写；AIDE85 的多臂 lineage 搜索、有界上下文和失败记忆在固定预算下迁移到四个外部 benchmark，KernelBench reward-hacking 率由 55% 降至 32%。private grade 会被外层反复用于选择，真正的二阶证据来自外部 benchmark；三种子 ignition 终点 0.780 vs 0.782，不能证明点燃。S档，建议读技术报告 §2–3 与 Appendix A/C/E。",
-      "queue_rank": 141
+      "note": "已读 X 官方嵌入开头与配图像素，追核 Kolab v1 摘要、§1/3/4.1/5、Table 2–6及项目页；X长文余部、附录与录屏未完整读，未复现。50人/40职业、约115小时工作流，以 Adopt/Modify/Reject 和人评质量区分产物生成与实际采用；注意预测窗口防未来泄漏、类不平衡、GPT子样本及相关性边界。当前代码/数据按钮仍TBD。A档：助手先读，供协作评测与产物消费记录设计；不替代自主任务和因果评测。",
+      "queue_rank": 229
     },
     {
       "material_ref": "material-harness2-2610-14224",
@@ -10765,20 +10737,6 @@
       "queue_rank": 181
     },
     {
-      "material_ref": "material-mona-myopic-optimization-2501-13011",
-      "title": "MONA：短视优化与非短视审批，切断多步 reward hacking 的训练激励",
-      "sources": [
-        "https://arxiv.org/html/2501.13011v2",
-        "https://github.com/google-deepmind/mona/blob/cdf05964ae1309279cdb3b5799be3d1b5749f379/README.md",
-        "https://qingkeai.online/blog/Reward-Seeking"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "沿用远端既有阅读记录（原 read_scope：recorded_review）；本次同步只核对完整公开卡片，未重新阅读全文。已选读 arXiv v2 §1–6、关键公式及 Fig.2–8 图注/内嵌案例，核对官方 README；未完整读附录/轨迹、逐图查看或复现。相同步骤监督下，只优化当前奖励与事先的长期价值审批，削弱“先写弱测试、再轻易通过”等多步 reward hacking。§4.4 显示用冻结策略 rollout 结果作审批会重新引入漏洞；不消除单步作弊，可能损失监督者无法预见的长期收益。S 档优先读 §3、§4.4、§6；用于理解信用分配，不能直接等同于 best-only 或低频 hidden feedback。",
-      "queue_rank": 22
-    },
-    {
       "material_ref": "material-tracedance-2609-33295",
       "title": "TraceDance：从真实部署失败构建决策点行为基准（公众号＋论文）",
       "sources": [
@@ -10820,6 +10778,48 @@
       "read_scope": "recorded_review",
       "note": "已读X主帖、当前StableReinforce/Datum文档，定向核对固定SDK的采样标志、span校验及loss枚举；未读完整SDK/服务端算法，未跑训练。看点：record_stability_info=True、同Session sequence_id、完整loss侧sampled span、一天有效期；KL约束sampler与learner，当前支持k1/k3而非reference-policy KL。Alpha内部稳定性是官方报告，所读页面无完整算法/公开对照，不混同R1-Reward同名方法。作为异步RL provenance与失配检查表备查，建议接在Score Centering后读。",
       "queue_rank": 55
+    },
+    {
+      "material_ref": "material-google-ax-agent-orchestrator-20260922",
+      "title": "Google AX：声明式 Agent Executor、可恢复 Task 与 Workspace/Sandbox 边界",
+      "sources": [
+        "https://mp.weixin.qq.com/s/7FT9YjFXVpijZ95q0i5ctQ",
+        "https://github.com/google/ax/blob/d8ed0fe38bceb7842d3c47817d53d16ccdfcb601/README.md",
+        "https://github.com/google/ax/blob/0f085aa063db6de888e37def7a8943f7901e6c1e/DESIGN.md"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "沿用远端既有阅读记录（原 read_scope：full_text）；本次同步只核对完整公开卡片，未重新阅读全文。已完整读取公众号正文，并核对 google/ax v0.3.0 与当前 main 的 README、DESIGN、concepts、manifests、roadmap/networking；未部署或复现。AX 把 Task、Workspace、Model、sandbox 与 suspend/resume 做成声明式执行底座；v0.3.0 还含 Gateway 和 Redis Streams controller，当前 main 已移除二者并改写调节路径。官方“数十亿任务”和公众号“亚秒恢复”缺少本次可核验 benchmark。A档高价值，先读助手摘要；设计 executor/substrate 时再对照两版官方文档。",
+      "queue_rank": 210
+    },
+    {
+      "material_ref": "material-aide2-recursive-self-improvement-2609-26457",
+      "title": "AIDE²：固定成本、二阶泛化与尚未点燃的递归 Harness 改进",
+      "sources": [
+        "https://www.weco.ai/blog/first-evidence-of-recursive-self-improvement",
+        "https://arxiv.org/html/2609.26457v1",
+        "https://github.com/WecoAI/aideml/blob/ad73d227af481bea3de06f884f41b2993dd6453a/README.md"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "沿用远端既有阅读记录（原 read_scope：full_text）；本次同步只核对完整公开卡片，未重新阅读全文。已完整读取 Weco 博客和 arXiv v1 正文、Appendix A–E、图表，并核对 WecoAI 公开仓库；未取得 AIDE²/AIDE85 代码、selection task 明细、完整轨迹或原始数据，未复现。主运行 100 步接受 7 次 Harness 重写；AIDE85 的多臂 lineage 搜索、有界上下文和失败记忆在固定预算下迁移到四个外部 benchmark，KernelBench reward-hacking 率由 55% 降至 32%。private grade 会被外层反复用于选择，真正的二阶证据来自外部 benchmark；三种子 ignition 终点 0.780 vs 0.782，不能证明点燃。S档，建议读技术报告 §2–3 与 Appendix A/C/E。",
+      "queue_rank": 141
+    },
+    {
+      "material_ref": "material-mona-myopic-optimization-2501-13011",
+      "title": "MONA：短视优化与非短视审批，切断多步 reward hacking 的训练激励",
+      "sources": [
+        "https://arxiv.org/html/2501.13011v2",
+        "https://github.com/google-deepmind/mona/blob/cdf05964ae1309279cdb3b5799be3d1b5749f379/README.md",
+        "https://qingkeai.online/blog/Reward-Seeking"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "沿用远端既有阅读记录（原 read_scope：recorded_review）；本次同步只核对完整公开卡片，未重新阅读全文。已选读 arXiv v2 §1–6、关键公式及 Fig.2–8 图注/内嵌案例，核对官方 README；未完整读附录/轨迹、逐图查看或复现。相同步骤监督下，只优化当前奖励与事先的长期价值审批，削弱“先写弱测试、再轻易通过”等多步 reward hacking。§4.4 显示用冻结策略 rollout 结果作审批会重新引入漏洞；不消除单步作弊，可能损失监督者无法预见的长期收益。S 档优先读 §3、§4.4、§6；用于理解信用分配，不能直接等同于 best-only 或低频 hidden feedback。",
+      "queue_rank": 22
     },
     {
       "material_ref": "material-hermit-2114769723879464983",
@@ -11142,22 +11142,6 @@
       "read_scope": "recorded_review",
       "note": "S｜已读混元公众号全文、固定commit总README News及HyInv/HyPLM README，图1/2/3/5/7像素核验；未审Harness源码、完整技术报告/证明/实验或复现。重心从单题答案转可复用工具；Overall/Mission/Worker配持久队列、证据完成与fresh-context复核，项目状态/私有记忆/Books分开，观察/独立复现/人类约定分级。成果仓库不等于Harness已开源或RSI闭环已验证。HyPLM公众号12模型35任务与README28checkpoint32任务口径不同；HyInv加速排除编译且bf16非逐样本等价。丘猜想仅非单连通反例，真机与全成本收益未证。建议先读Harness/Books和两个模型README，形成工具验收/证据晋级/复用成本卡。",
       "queue_rank": 137
-    },
-    {
-      "material_ref": "material-wangray-us-llc-mercury-startup-credits-2043334390185705598",
-      "title": "美国 LLC → Mercury → 创业 AI 额度：出海经营路径、成本与申请条件",
-      "sources": [
-        "https://x.com/wangray/status/2043334390185705598",
-        "https://support.mercury.com/hc/en-us/articles/28770467511060-Eligibility-and-requirements-for-opening-a-Mercury-account",
-        "https://support.mercury.com/hc/en-us/articles/28771710754580-Prohibited-countries",
-        "https://aws.amazon.com/startups/credits",
-        "https://cloud.google.com/startup"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "A｜X文章正文及Mercury/AWS/Google官方页面已读（2026-11-10），帖内截图未逐图核验。保留探索线索：muse/grok bot半小时辅助注册美国LLC→Mercury支付→创业AI额度；半小时全流程与具体工具组合尚未证实。作者估算首年$125、以后每年$85（DIY申报），不等于完整办理总成本。Mercury需实际经营地址、美国业务和受益人资料，注册代理地址不能替代；LLC成立不等于开户通过或个人海外身份。AWS Founders从$1,000起，Portfolio需Provider Org ID；Google最高$350,000为条件上限，次年仅抵20%，所列赠金不覆盖第三方模型/个人订阅。建议先读支付机制导读，再核对主体/EIN/开户/额度四阶段前提与维护成本。未实际注册或申请；用户待读。",
-      "queue_rank": 168
     },
     {
       "material_ref": "material-tencent-channel-model-discussion-20261014",
@@ -11528,6 +11512,22 @@
       "queue_rank": 154
     },
     {
+      "material_ref": "material-wangray-us-llc-mercury-startup-credits-2043334390185705598",
+      "title": "美国 LLC → Mercury → 创业 AI 额度：出海经营路径、成本与申请条件",
+      "sources": [
+        "https://x.com/wangray/status/2043334390185705598",
+        "https://support.mercury.com/hc/en-us/articles/28770467511060-Eligibility-and-requirements-for-opening-a-Mercury-account",
+        "https://support.mercury.com/hc/en-us/articles/28771710754580-Prohibited-countries",
+        "https://aws.amazon.com/startups/credits",
+        "https://cloud.google.com/startup"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "A｜X文章正文及Mercury/AWS/Google官方页面已读（2026-11-10），帖内截图未逐图核验。保留探索线索：muse/grok bot半小时辅助注册美国LLC→Mercury支付→创业AI额度；半小时全流程与具体工具组合尚未证实。作者估算首年$125、以后每年$85（DIY申报），不等于完整办理总成本。Mercury需实际经营地址、美国业务和受益人资料，注册代理地址不能替代；LLC成立不等于开户通过或个人海外身份。AWS Founders从$1,000起，Portfolio需Provider Org ID；Google最高$350,000为条件上限，次年仅抵20%，所列赠金不覆盖第三方模型/个人订阅。建议先读支付机制导读，再核对主体/EIN/开户/额度四阶段前提与维护成本。未实际注册或申请；用户待读。",
+      "queue_rank": 168
+    },
+    {
       "material_ref": "material-loopx-quantitative-explore-counterfactual-20261111",
       "title": "LoopX 预算研究规划与五阶段探索算子：多点标尺校准、反事实分叉与机制岛演化",
       "sources": [
@@ -11656,6 +11656,151 @@
       "read_scope": "full_text",
       "note": "AI Engineer Code Summit 2026（2026-11-11）Lauren Tan 演讲导读与完整逐字稿实读。提出面向高吞吐编码智能体的反转信任金字塔：优先用 API 与目录边界（如限制高风险 Hook、隔离进程级跨目录导入）及可执行静态检查消除整类缺陷并收敛注释逃逸，再叠加基于 feature map、可复用驱动 CLI、TLA+/Lean 形式化校验与 Bombadil 属性测试的运行时验证（约 70% token 投入验证），在约 0.5% 相对回滚率下支撑月均万级 PR 合入与发布期自动模糊测试闭环，直接对照 AI-Native SDLC 验证门禁设计。",
       "queue_rank": 128
+    },
+    {
+      "material_ref": "material-spine-2610-37224v1",
+      "title": "Spine：将子任务树编译为上下文，解耦嵌套作用域与多 Agent 委派",
+      "sources": [
+        "https://arxiv.org/abs/2610.37224v1",
+        "https://arxiv.org/html/2610.37224v1"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "已读v1主文§1–7/表1–7，实看Fig5/8/9；其余图、源码与独立复现未核验。Open/Close/Next支持同Agent嵌套任务，Spawn独立委派；持久SpineTree保留轨迹，已完成scope仅投影结果。GPT SWE Score38.1→42.6（+4.5pp、11.8%相对），费用-32.4%；GPT ProgramBench费用反增5.4%，Qwen SWE总token也上升。Folding对照未FoldGRPO训练；缓存前缀可复用不等于实测命中。先30–40分钟读§4、5.5.1/5.5.3/6，关注scope边界、证据恢复与全成本。",
+      "queue_rank": 20
+    },
+    {
+      "material_ref": "material-khazix-agent-prompts-2122268349707219333",
+      "title": "卡兹克的十条 Agent 工作提示：问题重构、反证、架构考古与复盘沉淀",
+      "sources": [
+        "https://x.com/khazix0918/status/2122268349707219333"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "full_text",
+      "note": "高优短读｜已读原帖完整可见十条主文，非全部回复。覆盖第一性原理、偏好澄清、问题重构、二三阶影响、跨域类比、最强反证、Git架构考古、接手认知成本、慢PR与Bug/返工复盘。作者经验提示，无对照实验或实测收益；先3–5分钟读3/4/6/8/10，按场景选用。7/9需限定历史/PR范围与指标，10沉淀规则前确认共因，避免机械三方案、全仓扫描和规则膨胀。效果及额外分析成本未量化。",
+      "queue_rank": 121
+    },
+    {
+      "material_ref": "material-omarchy-mobile-derekross-20261117",
+      "title": "Omarchy Mobile：手机原生 Linux 桌面、终端 Agent 入口与 SSH 操作接口",
+      "sources": [
+        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/README.md",
+        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/docs/DEVICES.md",
+        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/docs/REMOTE-TESTING.md",
+        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/docs/DEMO.md",
+        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/docs/ROADMAP.md"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "A｜固定c462357已读README、Pixel7Pro设备详情、路线图相关段落、Remote/Demo文字，实看主页与终端语音图；非全源码/设备审查，未刷机或复现。原生Arch ARM+Hyprland+Omarchy，Waydroid仍计划。较新设备表记录Verizon SIM通话/短信/数据；约21h待机为modem关闭状态，开启后续航未测。可选SSH remote接口默认不启用，文档测试对象Pixel8Pro；不是安全沙箱，部分手势缺失。静态图不证语音任务完成，Demo通讯数据可虚构。首读10–15分钟看README/Pixel7/Remote Security-Limits；安装会擦userdata，维护/推理费用未量化。与桌面Omarchy分项保留。",
+      "queue_rank": 284
+    },
+    {
+      "material_ref": "material-positive-alignment-2605-10310v3",
+      "title": "Positive Alignment：保留安全底线，支持自主成长与多中心治理",
+      "sources": [
+        "https://arxiv.org/abs/2605.10310v3",
+        "https://arxiv.org/html/2605.10310v3",
+        "https://x.com/howtoprompt__/status/2122224249347997847"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "A｜原帖主文/论文链接已读，实看帖图和Fig1；v3选读§1–2、3.2–3.3、4.6、5.1及5.2前半，HTML100K截断，非全文/全部图/底层文献或复现。跨机构研究议程：安全与合作基础上，支持用户自主定义的成长/福祉，提出长期自主性、技能、韧性评估与多中心治理。短期满意及候选代理指标不等于长期收益。§1.3/2.2明确补充而非替代安全，原帖“对齐是骗局”并非论文结论。优先20–30分钟读1.2/1.3、2.2、3.3、4.6、5.1，关注目标、同意、评测与责任；不据此替用户定义目标。效果与纵向研究成本尚未量化。",
+      "queue_rank": 258
+    },
+    {
+      "material_ref": "material-dsyme-25-repository-skim-20261117",
+      "title": "25个开源仓库速览：Agent工作流、开发工具与系统软件",
+      "sources": [
+        "https://x.com/huangruiteng/status/2122564654530728188",
+        "https://github.com/loopx-project/loopx/issues/8787"
+      ],
+      "tier": "A",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "闲时速览合集，完整表见 Learning-Materials/dsyme-repository-skim.md。25个仓库按Agent工作流、可观测性、语言工具、系统硬件、小产品分组，每项一句用途与阅读切口。已核对公开元数据、README选段和名单截图，未全码审计或运行；年度活动25仓库不等于逐项推荐。",
+      "queue_rank": 285
+    },
+    {
+      "material_ref": "material-swegym-r2egym-areal-env-rl-20261117",
+      "title": "SWE-Gym × R2E-Gym × AReaL：可执行软件工程环境自动合成、混合验证器与异步解耦 RL 训练系统",
+      "sources": [
+        "https://arxiv.org/abs/2412.21139",
+        "https://arxiv.org/html/2412.21139v1",
+        "https://arxiv.org/abs/2504.07164",
+        "https://arxiv.org/html/2504.07164v1",
+        "https://arxiv.org/abs/2505.24298",
+        "https://arxiv.org/html/2505.24298v1",
+        "https://github.com/areal-project/AReaL"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "S｜高优精读（已读三篇 arXiv v1 摘要与方法/实验主干，未复现集群实验）：打通可验证环境到异步 RL 吞吐闭环——SWE-Gym 构建 2,438 个真实 Python 可执行任务并分离轨迹条数与唯一实例/仓库扩展律；R2E-Gym 通过 SweGen 提交逆向翻译与自动单测合成扩至 8,135 个环境，并用 Exec-Based 测试 Agent+Exec-Free 排序器的混合验证突破单轴饱和（42–43%→51%）；AReaL 以可中断 rollout worker、staleness 上界控制与解耦 PPO 目标消除长尾等待，吞吐达 verl 最高 2.57 倍。",
+      "queue_rank": 4
+    },
+    {
+      "material_ref": "material-coding-step1-python3-containers-streaming-20261117",
+      "title": "独立编码训练（一）：Python 3 核心容器、懒删除堆、哨兵双向链表 LRU 与分块流式解析裸写",
+      "sources": [
+        "https://docs.python.org/3/library/heapq.html",
+        "https://docs.python.org/3/library/collections.html",
+        "https://docs.python.org/3/library/bisect.html",
+        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/python.md"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "S｜独立编码第一阶段（建议 2.5h，零补全纯标准库冷默）：覆盖 deque/Counter/defaultdict/dict 顺序陷阱、bisect 时间戳历史快照查找与单调谓词模板、heapq 真值表+单调序+懒删除优先队列与周期重建、头尾双哨兵双向链表哈希 LRUCache（对照 OrderedDict），以及跨分片断包恢复的流式协议解析器；验收标准为单文件闭卷手写并通过边界自测断言。已核对 Python 3 官方文档与公开笔记对应章节。",
+      "queue_rank": 39
+    },
+    {
+      "material_ref": "material-coding-step2-graph-dp-bounded-async-20261117",
+      "title": "独立编码训练（二）：图拓扑与三色环路追踪、按秩并查集、单调队列 DP 与有界异步调度裸写",
+      "sources": [
+        "https://docs.python.org/3/library/asyncio-sync.html",
+        "https://docs.python.org/3/library/functools.html",
+        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/Algorithms-Potpourri.md",
+        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/python.md"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "S｜独立编码第二阶段（建议 3h，零补全闭卷盲敲）：覆盖 Kahn 入度拓扑排序、三色 DFS 有向环路节点精确还原、路径压缩加按秩合并并查集、单调双端队列滑动窗口极值、区间合并扫描线、记忆化搜索转显式状态 DP，以及基于 asyncio.Semaphore 配合超时与退避重试的有界并发调度器；验收标准为单题 20 分钟内盲敲完成并覆盖空图、自环、超时取消边界测试。已核对官方文档与公开算法笔记。",
+      "queue_rank": 40
+    },
+    {
+      "material_ref": "material-coding-step3-stateful-engine-transactions-20261117",
+      "title": "独立编码训练（三）：多阶段渐进约束状态机、内存键值快照/TTL 事务回滚与任务调度引擎裸写",
+      "sources": [
+        "https://docs.python.org/3/library/dataclasses.html",
+        "https://docs.python.org/3/library/typing.html",
+        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/Software-Engineering.md",
+        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/python.md"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "S｜独立编码第三阶段（建议 3.5h，渐进演化工程模拟）：训练 Part 1→Part 2→Part 3 连续叠加约束而不推倒重写的结构设计，围绕 dataclasses 状态不变量建模，裸写支持嵌套 begin/commit/rollback 撤销日志、精确时间点快照与惰性 TTL 淘汰的内存键值引擎，以及含租约过期回收、优先级抢占与幂等去重的任务调度状态机；验收标准为三阶段复用核心模型且零回归通过全套断言。已核对官方文档与工程笔记。",
+      "queue_rank": 37
+    },
+    {
+      "material_ref": "material-coding-step4-gqa-kvcache-grpo-mock-20261117",
+      "title": "独立编码训练（四）：Causal GQA + KV Cache 增量解码、GRPO 组内优势裁剪损失手撕与 75 分钟模考",
+      "sources": [
+        "https://docs.pytorch.org/docs/2.15/generated/torch.nn.functional.scaled_dot_product_attention.html",
+        "https://arxiv.org/abs/2501.12948",
+        "https://arxiv.org/abs/2503.14476"
+      ],
+      "tier": "S",
+      "lifecycle": "candidate",
+      "read_scope": "recorded_review",
+      "note": "S｜独立编码第四阶段（建议 3.5h，底层算子手撕与计时通关）：用纯 PyTorch 张量原语裸写因果掩码 Grouped-Query Attention（含 Q/KV 头数分组广播、数值稳定缩放 softmax 与 Prefill/Decode 两阶段 KV Cache 动态拼接），手撕 GRPO/DAPO 组内归一化优势、response token mask 对齐、Clip-Higher 非对称裁剪策略梯度损失与 ratio 检查，并以一次 75 分钟单屏无辅助计时模考收口。已核对 PyTorch 文档与论文定义。",
+      "queue_rank": 38
     },
     {
       "material_ref": "material-slopcodebench-20261117",
@@ -11952,151 +12097,6 @@
       "read_scope": "recorded_review",
       "note": "作者配套代码把判空、取值和删除放进一次持锁的 pop。调用者若先调用 empty 再调用 pop，两次调用之间仍允许另一线程取走元素。另一例用每个线程的锁层级记录检查获取顺序。 写出两个消费者都看见非空、却只有一个元素可取的交错顺序，再比较原子 pop 与分开的接口。",
       "queue_rank": 323
-    },
-    {
-      "material_ref": "material-spine-2610-37224v1",
-      "title": "Spine：将子任务树编译为上下文，解耦嵌套作用域与多 Agent 委派",
-      "sources": [
-        "https://arxiv.org/abs/2610.37224v1",
-        "https://arxiv.org/html/2610.37224v1"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "已读v1主文§1–7/表1–7，实看Fig5/8/9；其余图、源码与独立复现未核验。Open/Close/Next支持同Agent嵌套任务，Spawn独立委派；持久SpineTree保留轨迹，已完成scope仅投影结果。GPT SWE Score38.1→42.6（+4.5pp、11.8%相对），费用-32.4%；GPT ProgramBench费用反增5.4%，Qwen SWE总token也上升。Folding对照未FoldGRPO训练；缓存前缀可复用不等于实测命中。先30–40分钟读§4、5.5.1/5.5.3/6，关注scope边界、证据恢复与全成本。",
-      "queue_rank": 20
-    },
-    {
-      "material_ref": "material-khazix-agent-prompts-2122268349707219333",
-      "title": "卡兹克的十条 Agent 工作提示：问题重构、反证、架构考古与复盘沉淀",
-      "sources": [
-        "https://x.com/khazix0918/status/2122268349707219333"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "full_text",
-      "note": "高优短读｜已读原帖完整可见十条主文，非全部回复。覆盖第一性原理、偏好澄清、问题重构、二三阶影响、跨域类比、最强反证、Git架构考古、接手认知成本、慢PR与Bug/返工复盘。作者经验提示，无对照实验或实测收益；先3–5分钟读3/4/6/8/10，按场景选用。7/9需限定历史/PR范围与指标，10沉淀规则前确认共因，避免机械三方案、全仓扫描和规则膨胀。效果及额外分析成本未量化。",
-      "queue_rank": 121
-    },
-    {
-      "material_ref": "material-omarchy-mobile-derekross-20261117",
-      "title": "Omarchy Mobile：手机原生 Linux 桌面、终端 Agent 入口与 SSH 操作接口",
-      "sources": [
-        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/README.md",
-        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/docs/DEVICES.md",
-        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/docs/REMOTE-TESTING.md",
-        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/docs/DEMO.md",
-        "https://github.com/derekross/omarchy-mobile/blob/c4623572be1c141d602cf99a83ae0bf9e3eea09c/docs/ROADMAP.md"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "A｜固定c462357已读README、Pixel7Pro设备详情、路线图相关段落、Remote/Demo文字，实看主页与终端语音图；非全源码/设备审查，未刷机或复现。原生Arch ARM+Hyprland+Omarchy，Waydroid仍计划。较新设备表记录Verizon SIM通话/短信/数据；约21h待机为modem关闭状态，开启后续航未测。可选SSH remote接口默认不启用，文档测试对象Pixel8Pro；不是安全沙箱，部分手势缺失。静态图不证语音任务完成，Demo通讯数据可虚构。首读10–15分钟看README/Pixel7/Remote Security-Limits；安装会擦userdata，维护/推理费用未量化。与桌面Omarchy分项保留。",
-      "queue_rank": 284
-    },
-    {
-      "material_ref": "material-positive-alignment-2605-10310v3",
-      "title": "Positive Alignment：保留安全底线，支持自主成长与多中心治理",
-      "sources": [
-        "https://arxiv.org/abs/2605.10310v3",
-        "https://arxiv.org/html/2605.10310v3",
-        "https://x.com/howtoprompt__/status/2122224249347997847"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "A｜原帖主文/论文链接已读，实看帖图和Fig1；v3选读§1–2、3.2–3.3、4.6、5.1及5.2前半，HTML100K截断，非全文/全部图/底层文献或复现。跨机构研究议程：安全与合作基础上，支持用户自主定义的成长/福祉，提出长期自主性、技能、韧性评估与多中心治理。短期满意及候选代理指标不等于长期收益。§1.3/2.2明确补充而非替代安全，原帖“对齐是骗局”并非论文结论。优先20–30分钟读1.2/1.3、2.2、3.3、4.6、5.1，关注目标、同意、评测与责任；不据此替用户定义目标。效果与纵向研究成本尚未量化。",
-      "queue_rank": 258
-    },
-    {
-      "material_ref": "material-dsyme-25-repository-skim-20261117",
-      "title": "25个开源仓库速览：Agent工作流、开发工具与系统软件",
-      "sources": [
-        "https://x.com/huangruiteng/status/2122564654530728188",
-        "https://github.com/loopx-project/loopx/issues/8787"
-      ],
-      "tier": "A",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "闲时速览合集，完整表见 Learning-Materials/dsyme-repository-skim.md。25个仓库按Agent工作流、可观测性、语言工具、系统硬件、小产品分组，每项一句用途与阅读切口。已核对公开元数据、README选段和名单截图，未全码审计或运行；年度活动25仓库不等于逐项推荐。",
-      "queue_rank": 285
-    },
-    {
-      "material_ref": "material-swegym-r2egym-areal-env-rl-20261117",
-      "title": "SWE-Gym × R2E-Gym × AReaL：可执行软件工程环境自动合成、混合验证器与异步解耦 RL 训练系统",
-      "sources": [
-        "https://arxiv.org/abs/2412.21139",
-        "https://arxiv.org/html/2412.21139v1",
-        "https://arxiv.org/abs/2504.07164",
-        "https://arxiv.org/html/2504.07164v1",
-        "https://arxiv.org/abs/2505.24298",
-        "https://arxiv.org/html/2505.24298v1",
-        "https://github.com/areal-project/AReaL"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "S｜高优精读（已读三篇 arXiv v1 摘要与方法/实验主干，未复现集群实验）：打通可验证环境到异步 RL 吞吐闭环——SWE-Gym 构建 2,438 个真实 Python 可执行任务并分离轨迹条数与唯一实例/仓库扩展律；R2E-Gym 通过 SweGen 提交逆向翻译与自动单测合成扩至 8,135 个环境，并用 Exec-Based 测试 Agent+Exec-Free 排序器的混合验证突破单轴饱和（42–43%→51%）；AReaL 以可中断 rollout worker、staleness 上界控制与解耦 PPO 目标消除长尾等待，吞吐达 verl 最高 2.57 倍。",
-      "queue_rank": 4
-    },
-    {
-      "material_ref": "material-coding-step1-python3-containers-streaming-20261117",
-      "title": "独立编码训练（一）：Python 3 核心容器、懒删除堆、哨兵双向链表 LRU 与分块流式解析裸写",
-      "sources": [
-        "https://docs.python.org/3/library/heapq.html",
-        "https://docs.python.org/3/library/collections.html",
-        "https://docs.python.org/3/library/bisect.html",
-        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/python.md"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "S｜独立编码第一阶段（建议 2.5h，零补全纯标准库冷默）：覆盖 deque/Counter/defaultdict/dict 顺序陷阱、bisect 时间戳历史快照查找与单调谓词模板、heapq 真值表+单调序+懒删除优先队列与周期重建、头尾双哨兵双向链表哈希 LRUCache（对照 OrderedDict），以及跨分片断包恢复的流式协议解析器；验收标准为单文件闭卷手写并通过边界自测断言。已核对 Python 3 官方文档与公开笔记对应章节。",
-      "queue_rank": 39
-    },
-    {
-      "material_ref": "material-coding-step2-graph-dp-bounded-async-20261117",
-      "title": "独立编码训练（二）：图拓扑与三色环路追踪、按秩并查集、单调队列 DP 与有界异步调度裸写",
-      "sources": [
-        "https://docs.python.org/3/library/asyncio-sync.html",
-        "https://docs.python.org/3/library/functools.html",
-        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/Algorithms-Potpourri.md",
-        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/python.md"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "S｜独立编码第二阶段（建议 3h，零补全闭卷盲敲）：覆盖 Kahn 入度拓扑排序、三色 DFS 有向环路节点精确还原、路径压缩加按秩合并并查集、单调双端队列滑动窗口极值、区间合并扫描线、记忆化搜索转显式状态 DP，以及基于 asyncio.Semaphore 配合超时与退避重试的有界并发调度器；验收标准为单题 20 分钟内盲敲完成并覆盖空图、自环、超时取消边界测试。已核对官方文档与公开算法笔记。",
-      "queue_rank": 40
-    },
-    {
-      "material_ref": "material-coding-step3-stateful-engine-transactions-20261117",
-      "title": "独立编码训练（三）：多阶段渐进约束状态机、内存键值快照/TTL 事务回滚与任务调度引擎裸写",
-      "sources": [
-        "https://docs.python.org/3/library/dataclasses.html",
-        "https://docs.python.org/3/library/typing.html",
-        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/Software-Engineering.md",
-        "https://github.com/huangruiteng/CS-Notes/blob/master/Notes/python.md"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "S｜独立编码第三阶段（建议 3.5h，渐进演化工程模拟）：训练 Part 1→Part 2→Part 3 连续叠加约束而不推倒重写的结构设计，围绕 dataclasses 状态不变量建模，裸写支持嵌套 begin/commit/rollback 撤销日志、精确时间点快照与惰性 TTL 淘汰的内存键值引擎，以及含租约过期回收、优先级抢占与幂等去重的任务调度状态机；验收标准为三阶段复用核心模型且零回归通过全套断言。已核对官方文档与工程笔记。",
-      "queue_rank": 37
-    },
-    {
-      "material_ref": "material-coding-step4-gqa-kvcache-grpo-mock-20261117",
-      "title": "独立编码训练（四）：Causal GQA + KV Cache 增量解码、GRPO 组内优势裁剪损失手撕与 75 分钟模考",
-      "sources": [
-        "https://docs.pytorch.org/docs/2.15/generated/torch.nn.functional.scaled_dot_product_attention.html",
-        "https://arxiv.org/abs/2501.12948",
-        "https://arxiv.org/abs/2503.14476"
-      ],
-      "tier": "S",
-      "lifecycle": "candidate",
-      "read_scope": "recorded_review",
-      "note": "S｜独立编码第四阶段（建议 3.5h，底层算子手撕与计时通关）：用纯 PyTorch 张量原语裸写因果掩码 Grouped-Query Attention（含 Q/KV 头数分组广播、数值稳定缩放 softmax 与 Prefill/Decode 两阶段 KV Cache 动态拼接），手撕 GRPO/DAPO 组内归一化优势、response token mask 对齐、Clip-Higher 非对称裁剪策略梯度损失与 ratio 检查，并以一次 75 分钟单屏无辅助计时模考收口。已核对 PyTorch 文档与论文定义。",
-      "queue_rank": 38
     },
     {
       "material_ref": "material-mathrsi-lisresearchgroup-20261118",
@@ -12617,12 +12617,13 @@
       "sources": [
         "https://mp.weixin.qq.com/s/gciRq7jmYEqv0cNsLiggOA",
         "https://www.xiaoyuzhoufm.com/episode/6b05746801b0ab432eddab62",
-        "https://kellerjordan.github.io/posts/muon/"
+        "https://kellerjordan.github.io/posts/muon/",
+        "https://x.com/xudong07452910/status/2127560813858914434"
       ],
       "tier": "A",
       "lifecycle": "candidate",
       "read_scope": "recorded_review",
-      "note": "已读公众号全文及官方节目说明/时间轴，未听203分钟音频或逐句校对。选听01:22:03–02:15:03区分RSI/持续学习/个人Agent，02:21:53–02:55:46读预训练与蒸馏。价值在数据—数值—推理—产品反馈关键路径；补核muP/FlashAttention摘要和Muon定义。10%–20%改进、成本指数说、团队规模和产业预测均为经验观点，非统一实验或预算。",
+      "note": "既有记录：已读公众号全文及官方节目说明/时间轴，未听203分钟音频或逐句校对。选听01:22:03–02:15:03区分RSI/持续学习/个人Agent，02:21:53–02:55:46读预训练与蒸馏。价值在数据—数值—推理—产品反馈关键路径；补核muP/FlashAttention摘要和Muon定义。10%–20%改进、成本指数说、团队规模和产业预测均为经验观点，非统一实验或预算。 本轮补读Xudong Han十点听后整理，核对同一官方节目页，追加收拾房间/提醒时机、repo与PR反馈等例子及转述边界；未听音频或取得逐字稿。与已有访谈高度重叠，不新增条目；A档及第60位保持，非本人读完声明。",
       "queue_rank": 58
     },
     {
