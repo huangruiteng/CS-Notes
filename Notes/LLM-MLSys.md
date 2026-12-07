@@ -452,18 +452,55 @@
 
 ### FLOPS
 
-* Am,k * Bk,n : `2*m*n*k` FLOPS
-  * 乘和加各算一次
-* transformer
-  * 设C为emb size、T为seq len
-  * 一层Transformer
-    * FLOPS： `24BTC^2 + 4BCT^2` 
-    * Params：`12C^2+13C`
-  
-  * attn的计算占比是$$\frac{4BCT^2}{24BTC^2+4BCT^2} = \frac{T}{6C+T}$$
-    * 在$$T < 6 \times C$$时，整体计算压力在 FFN+QKVO Proj 部分；在 $$T > 6 \times C$$时，整体计算压力在Attention 部分。
-    * GPT3-175B C = 12288, T = 8192
-  
+#### 从矩阵形状数参数与前向计算量
+
+参数量数的是要存多少个权重，FLOPs 数的是这些权重和输入参与了多少次浮点运算。一次乘加按 2 FLOPs 计。设批大小为 $B$，每条序列长 $S$，隐藏维为 $h$。一个批次有 $BS$ 个 token，共用同一套权重。两个矩阵相乘时，有 $mn$ 个输出，每个输出是长度为 $k$ 的点积：
+
+$$
+(m\times k)(k\times n)\quad\Rightarrow\quad F\approx 2mkn.
+$$
+
+以一层标准多头注意力（MHA）加 SwiGLU 为例，只数主要矩阵乘，暂略偏置、归一化、softmax 和逐元素运算。
+
+- **注意力投影**。Q、K、V 和输出投影 O 各有一个 $h\times h$ 的权重矩阵，每个 token 都用到这四个矩阵。
+- **注意力打分与加权**。每个头用 $QK^\top$ 算位置之间的分数，再用概率矩阵 $P$ 乘 $V$ 汇总内容。按完整方阵计算，每条序列有 $S^2$ 对位置，各头的维度之和为 $h$。这两次乘法消耗算力，却没有新增可训练权重。
+- **SwiGLU**。Gate 和 Up 各把 $h$ 维输入投影到 $d_{ff}$ 维，中间结果逐元素相乘后，Down 再投影回 $h$ 维。三个矩阵各有相同数量的权重。
+
+$$
+\begin{aligned}
+N_{\rm proj}&=4h^2,                & F_{\rm proj}&\approx 8BSh^2,\\
+N_{\rm score+mix}&=0,              & F_{\rm score+mix}&\approx 4BS^2h,\\
+N_{\rm SwiGLU}&=3hd_{ff},          & F_{\rm SwiGLU}&\approx 6BShd_{ff}.
+\end{aligned}
+$$
+
+![传统 GELU FFN 的串行投影与 SwiGLU 的双分支门控结构](./LLM-MLSys/gelu-ffn-vs-swiglu.svg)
+
+**SwiGLU 的中间宽度为什么常取隐藏维的 $8/3$ 倍？** 图中 $d=d_{ff}$。忽略偏置，传统 FFN 的两块权重分别用于升维和降维。SwiGLU 多一块 Gate 权重，SiLU 和逐元素乘法都不增加参数。令两种 FFN 的权重总数相同：
+
+$$
+\underbrace{h(4h)+(4h)h}_{\text{传统 FFN}}
+=\underbrace{h d_{ff}+h d_{ff}+d_{ff}h}_{\text{SwiGLU：Gate、Up、Down}}
+\quad\Longrightarrow\quad
+8h^2=3h d_{ff}
+\quad\Longrightarrow\quad
+d_{ff}=\tfrac83h.
+$$
+
+等预算下，中间宽度取原来 $4h$ 的三分之二。实际模型可按硬件对齐要求取整，所以估算时写作近似值。
+
+**上下文多长时，注意力打分与加权才与所有线性投影一样贵？** 令前面算出的打分与加权 FLOPs 等于 Q/K/V/O 投影和 SwiGLU 的 FLOPs 之和，再代入等预算宽度：
+
+$$
+S_* = 2h+\tfrac32 d_{ff},\qquad d_{ff}\approx\tfrac83h\ \Rightarrow\ S_*\approx 6h.
+$$
+
+下面的逐算子代码沿用 $C=h$、$T=S$，使用两层投影、中间宽度为 $4C$ 的 GELU FFN。每层大矩阵共 $12C^2$ 个权重；计入原例的偏置和两组 LayerNorm 后为 $12C^2+13C$。按完整方阵计算，打分与加权在 $T=6C$ 时占一半，短于交点时线性投影占多数，远短于交点时才适合忽略二次项。原笔记的 GPT-3 175B 尺寸算例取 $C=12288$、$T=8192$，代入得 10%。若因果注意力内核跳过上三角，实际计算的位置对约减半，交点也随之变化。
+
+$$
+F_{\rm layer,fwd}\approx 24BTC^2+4BCT^2,\qquad
+\frac{F_{\rm score+mix}}{F_{\rm layer,fwd}}\approx\frac{T}{6C+T}.
+$$
 
 ```Python
 # x : [B, T, C]
@@ -489,6 +526,71 @@ y = gelu(y)
 y = fc2(y)
 # [B, T, 4C] x [4C, C] -> [B, T, C] : 8BTC^2
 ```
+
+#### 从前向传播估算训练 FLOPs
+
+设线性层输出为 $Y=XW$，上游传来的梯度为 $G$。反向传播要回答两个问题：输入变化会怎样影响损失，权重又该怎样更新？两者各需要一次与前向同量级的矩阵乘。
+
+$$
+\nabla_X L=GW^\top,\qquad \nabla_W L=X^\top G.
+$$
+
+因此一个参与计算的线性权重，每处理一个 token，前向约花 2 FLOPs，反向两次乘法再花 4 FLOPs。设 $N_{\rm active}$ 为每个 token 用到的主要线性权重数，$D$ 为处理的 token 总数。估单步时，$D$ 取这次更新在全部设备和梯度累积微批上合计处理的数据 token 数；估整轮训练时，取累计值。若完整重算一次前向以节省激活显存，每个权重、每个 token 再加约 2 FLOPs：
+
+$$
+F_{\rm train}\approx 6N_{\rm active}D,\qquad
+F_{\rm train,full\ recompute}\approx 8N_{\rm active}D.
+$$
+
+这两式估的是线性层占主导时的训练计算量。选择性检查点只加实际重算的算子；长序列要另计上面的注意力二次项。词嵌入查表也不能按整张表每个 token 都做一次乘加来算。DeepSeek‑V3 共 671B 参数，每个 token 激活约 37B；据此粗估，每 token 的主要训练矩阵乘约 222 GFLOPs。未选中的专家仍需保存权重，容量按[训练显存](#训练显存)另算。[Kaplan 等，§2.1](https://arxiv.org/html/2001.08361v1) · [DeepSeek-V3 技术报告](https://arxiv.org/abs/2412.19437)
+
+#### 从一次训练的 FLOPs 上界能反推什么
+
+**Anthropic 披露的是整次训练的数量级。** 2026 年 12 月 4 日（北京时间 12 月 5 日），联合创始人 Sam McCandlish 表示，Anthropic 当年发布的多数 Claude 模型，单次训练的计算量低于 $10^{26}$ FLOPs，其中包括推动能力前沿的模型，很多还明显低于这条线。他在回复中明确说，统计范围包括预训练和强化学习（RL）。公开信息没有逐款给出数值或阶段占比，也没有交代教师生成合成数据、RL 采样推理等子项的具体归账方式。这个上界限定了所述模型的单次训练，公司的探索实验、消融和线上服务需要各自核算。[McCandlish 原帖](https://x.com/Sam_McCandlish/status/2128885908955160845) · [关于预训练和 RL 的直接回复](https://x.com/Sam_McCandlish/status/2128954716768104668) · [Anthropic 官方说明](https://www.anthropic.com/research/measuring-capabilities-pacing-frontier)
+
+同一轮讨论里还有一张容易混淆的图。11 月 22 日，OpenAI 的 Jakub Pachocki 公布了模型在固定内部代码数据上的预训练交叉熵随时间的变化。12 月 4 日，Anthropic 的 Jared Kaplan 也公布了自家的曲线。**FLOPs 数训练做了多少次浮点运算，loss 衡量模型对评测文本的预测误差。** 两家公司用的评测集不同，曲线高度不能横向比较。即使在同一家，Claude 3.5、3.6、3.7 Sonnet 的预训练 loss 近乎相同，内部综合能力指数 AECI 却分别为 130、133、140。单看 loss 或训练 FLOPs 都推不出后训练带来的能力增量。[OpenAI 原文及脚注 3](https://openai.com/index/perplexity-and-intelligence/) · [Anthropic 图 1–3](https://www.anthropic.com/research/measuring-capabilities-pacing-frontier)
+
+**先用有账可查的模型正算一遍。** DeepSeek‑V3 公布了每 token 激活约 37B 参数、预训练 14.8T token，以及预训练阶段 266.4 万 H800 卡时。把前两项代入线性层近似，再除以同一阶段的设备秒数：
+
+$$
+\begin{aligned}
+C_{\rm pre,linear}
+&\approx 6\times(37\times10^9)\times(14.8\times10^{12})
+ =3.29\times10^{24}\ \mathrm{FLOPs},\\
+P_{\rm effective}
+&\approx \frac{3.2856\times10^{24}}{2.664\times10^6\times3600}
+ \approx343\ \mathrm{TFLOP/s\ per\ GPU}.
+\end{aligned}
+$$
+
+343 TFLOP/s 是按主要矩阵乘折算出的平均有效吞吐。长序列注意力、多 token 预测等额外计算没有逐项纳入，不能当成硬件计数器读数。报告中 278.8 万卡时还包括上下文扩展和后训练，用它作分母就混入了另外两个阶段。这里能做估算，是因为参数、token 和同阶段卡时三项都有公开值。[DeepSeek‑V3 技术报告，表 1](https://arxiv.org/html/2412.19437v2#S1)
+
+**反过来，只知道总量，能算出多少预训练 token？** 设整次训练量为 $C_{\rm run}$，预训练占其中的比例为 $f$。在线性层主导、忽略重算与额外算子的预算模型下：
+
+$$
+6N_{\rm active}D_{\rm pre}\approx fC_{\rm run},\qquad
+D_{\rm pre}\approx\frac{fC_{\rm run}}{6N_{\rm active}}.
+$$
+
+下表把**假想预算**放在 $10^{26}$ FLOPs 这条边界上。第一列预算把算力全部用来预训练，第二列预留 40% 给其他阶段。按相同激活参数量、相同阶段占比，实际预算若只有边界的一半，两列的 token 数也都减半。表中的参数量和占比均为教学假设。
+
+| 每 token 激活参数 | 全部用于预训练 | 60% 用于预训练 |
+| --- | ---: | ---: |
+| 100B | 约 167T token | 100T token |
+| 200B | 约 83T token | 50T token |
+
+同一笔预算下，100B 激活参数训练 100T token，与 200B 训练 50T token，主要线性层消耗相同。对 MoE 还需知道每个 token 实际经过哪些专家，才能把激活参数换成总参数。**披露一个上界，只能约束这些量的组合。** RL 还有另一层区别：策略生成回答时主要做前向，随后用于梯度更新的 token 才经历前向和反向。同一个提示可以采多条回答，一条轨迹也可能被多次用于更新。把整次训练统一除以每 token 的训练 FLOPs，所得只是一笔等价预算，无法据此还原预训练语料量或 RL 生成量。
+
+**再把预算换成集群时间。** FLOPs 是运算总量，FLOP/s 是每秒完成的运算数。设每卡在这类负载上、与分子统计口径一致的持续有效吞吐为 $P_{\rm eff}$，集群有 $G$ 张卡。已经使用有效吞吐时无需再乘一次利用率：
+
+$$
+H_{\rm GPU}=\frac{C}{3600P_{\rm eff}},\qquad
+t_{\rm days}=\frac{H_{\rm GPU}}{24G}.
+$$
+
+举例，取边界值 $10^{26}$ FLOPs，假设每卡全程平均有效吞吐为 400 TFLOP/s，可折成约 **6944 万卡时**。1 万张卡持续工作约需 **289 天**；要在 100 天完成，约需 **2.89 万张卡**。这里没有指定 Claude 的芯片或集群。如果同一批卡在 RL 采样阶段受显存带宽限制，就要用各阶段自己的有效吞吐分别折算卡时再求和。要进一步估费用，还缺实际卡时单价；估电量，则缺实际平均功耗与机房开销。
+
+#### 自回归解码的单步计算量
 
 * GPT decoder推理
   * 结合GPU的FLOPS和DRAM内存带宽，容易计算得到GPT的训练是compute bound，推理是MBW bound
@@ -526,6 +628,14 @@ y = fc2(y)
 ### 显存
 
 #### 训练显存
+
+MoE 的路由按 token 选择专家，而全参数训练要为所有专家保存模型状态。以 ZeRO 论文讨论的混合精度 Adam 为例，一份完整模型的每个参数占 16 字节：低精度权重和梯度各 2 字节，FP32 主权重、一阶矩和二阶矩各 4 字节。把这个配置用于 671B 总参数的模型，单份逻辑模型状态约为 10.74 TB（十进制）：
+
+$$
+M_{\rm states}=(2+2+4+4+4)N_{\rm total}\ \text{bytes}.
+$$
+
+这是给定精度和优化器的容量算例。估单卡峰值还要看哪些状态被分片、哪些在数据并行副本中重复驻留，再加上激活和临时缓冲区。DeepSeek-V3 报告给出的 37B 描述单个 token 的计算路径，不能据此推出实际每张卡占用多少显存。[ZeRO，§3](https://arxiv.org/html/1910.02054v3) · [DeepSeek-V3 技术报告](https://arxiv.org/abs/2412.19437)
 
 ![image-20250416153914190](./LLM-MLSys/image-20250416153914190.png)
 
@@ -886,6 +996,81 @@ $$
     * 无法batching的计算分请求进行
       * attn
 
+#### 连续批处理的 KV 预算与抢占
+
+每轮 decode 都要重新回答一个问题：**现在放得下的请求，再各生成一个 token，还放得下吗？** 设运行集合为 $R$，请求 $i$ 已有 KV 长度 $k_i$，KV 预算为 $K$，最大并发为 $B$。用「一条序列生成一个 token 占一个 KV 槽」作教学近似，本轮启动前须满足
+
+$$
+|R|\le B,\qquad \sum_{i\in R}(k_i+1)\le K.
+$$
+
+已结束的请求在轮末退出，下一轮可以补入新请求。这沿用了 Orca 的逐迭代调度思路。下面的 Python 示例另外选用了队尾抢占和组批超时策略，按 token 槽计费；真实分页引擎按物理块分配，还要处理共享、释放，以及恢复请求时的 KV 重算或换入。[Orca](https://www.usenix.org/conference/osdi22/presentation/yu) · [PagedAttention 的显存管理与抢占](https://arxiv.org/abs/2309.06180)
+
+```python
+from collections import deque
+from dataclasses import dataclass
+
+
+@dataclass
+class SeqReq:
+    req_id: str
+    arrival_ms: int
+    prompt_tokens: int
+    generated: int = 0
+    max_new: int = 16
+
+    @property
+    def kv_tokens(self):
+        return self.prompt_tokens + self.generated
+
+
+class ContinuousBatchScheduler:
+    def __init__(self, max_batch, max_kv, max_wait_ms=10):
+        self.max_batch = max_batch
+        self.max_kv = max_kv
+        self.max_wait_ms = max_wait_ms
+        self.waiting = deque()  # 调用方按到达顺序加入已到达的请求
+        self.running = deque()
+
+    def step(self, now_ms):
+        # 每个运行请求只为下一枚 token 多留 1 个 KV 槽，逐轮重算预算。
+        needed = sum(r.kv_tokens + 1 for r in self.running)
+        # 上一轮生成后 KV 已增长。若本轮预计放不下，先暂停队尾请求，再生成。
+        while needed > self.max_kv:
+            victim = self.running.pop()  # 最近加入运行队列的请求
+            needed -= victim.kv_tokens + 1
+            self.waiting.appendleft(victim)
+
+        # 仅在空闲时等候凑批。凑满或队首等够时限，就往下检查 KV 容量。
+        if not self.running and len(self.waiting) < self.max_batch:
+            if not self.waiting or now_ms - self.waiting[0].arrival_ms < self.max_wait_ms:
+                # 本轮跳过，等待队列留到下次 step。
+                return []
+
+        while self.waiting and len(self.running) < self.max_batch:
+            request = self.waiting[0]
+            cost = request.kv_tokens + 1
+            if needed + cost > self.max_kv:
+                break
+            self.running.append(self.waiting.popleft())
+            needed += cost
+
+        scheduled = []
+        # 循环开始时固定出队次数，本轮只处理当时队列里的每个请求一次。
+        for _ in range(len(self.running)):
+            request = self.running.popleft()
+            scheduled.append(request.req_id)
+            request.generated += 1
+            if request.generated < request.max_new:
+                # 请求已从队首取出，未完成就排到队尾，让本轮其余请求先走，下一轮再参与调度。
+                self.running.append(request)
+        return scheduled
+```
+
+**手算两轮。** 取并发上限 2、KV 预算 8，A 和 B 同时到达，各有 3 个 prompt token，最多各生成 2 个 token。首轮需要 $(3+1)+(3+1)=8$ 个槽，两者都运行。第二轮各自已有 4 个 token，若同时继续，需要 10 个槽。调度器把后加入的 B 放回等待队首，只给 A 分配 5 个槽。A 生成第二个 token 后退出，B 保留已生成的逻辑进度，之后单独恢复。
+
+这段代码中的超时只作用于**空闲时等候凑批**。例如 B 在第 1 ms 被抢占，下一轮运行队列已空；若没有新请求，它要等到原始到达时间满 10 ms 才能单独启动。队首放不下时，后面的小请求也会被挡住，超时无法解决这个问题。队尾抢占实现简单，最近加入者也可能带着很长的 prompt，因此重算成本仍取决于实际 KV 长度。示例假设配置、prompt 长度及生成上限有效，且每条请求可独立完成；实践中应在入口处理单条请求超出容量的情况。
+
 ### LLM Hybrid Batching
 
 > 用TTFT换TPOT
@@ -896,6 +1081,9 @@ $$
 
 - Prefill and decode inputs of multiple requests are batched as a single input
 - Improves throughput by reducing scheduling latencies.
+
+**Chunked prefill 如何保护正在输出的请求？** 假设一条 32K token 的新请求与几十条正在 decode 的请求共用一张卡。若整段提示一次算完，其他请求的下一枚 token 就要等这一大步结束。若每个 prefill 块最多 512 token，32,768 token 可分 64 块；调度器每轮先给活跃 decode 留位置，再按剩余 token 预算填一块或部分块。decode 等待的是一次较短的调度步，长请求的 TTFT 则可能上升。块太小还会增加调度轮数、权重读取次数，并降低矩阵乘效率。比较时同时看长请求的 TTFT 和已有请求的 p99 token 间隔，只看平均吞吐会漏掉卡顿。[SARATHI 原论文](https://arxiv.org/abs/2308.16369)
+
 
 
 
@@ -919,6 +1107,8 @@ $$
 > TODO https://www.zhihu.com/question/649192998/answer/3546745976
 
 ##### Intro: PD分离 + KV Cache Pool
+
+PD 分离把两个阶段放到独立资源池：prefill 节点处理整段 prompt，decode 节点承接 KV 并逐 token 生成。可以分别按矩阵算力和 KV 容量、读带宽配卡。分池减少 GPU 上的直接争用，代价是传输 KV 和下游排队。若一次需要转移 $K$ 字节 KV，有效带宽为 $b$ 字节/秒，仅传输就约需 $K/b$ 秒；异步 RDMA 可与计算重叠，重叠不了的部分仍在请求关键路径上。与同卡分块相比，分池收益取决于省下的干扰和独立扩容收益能否覆盖交接成本。两者也可组合，prefill 池内仍可分块。[Mooncake 原论文](https://arxiv.org/abs/2407.00079)
 
 ![image-20251005220419286](./LLM-MLSys/image-20251005220419286.png)
 
@@ -1184,6 +1374,14 @@ $x_{n+1}$ 未生成时，下一次 forward 的输入不存在，因此同一序�
 
 ![image-20251005214806732](./LLM-MLSys/image-20251005214806732.png)
 
+##### PagedAttention 的块表与 RadixAttention 的前缀树
+
+PagedAttention 用块表把请求的逻辑 KV 块映射到任意空闲物理块。例如逻辑块 0、1、2 可以落在物理块 7、2、9，序列续写时再申请一块即可。固定大小的块避免了为整条序列寻找连续空间产生的外部碎片，最后一块仍可能没填满。块表也允许多个序列指向同一物理块，写入共享块时可按需复制。[PagedAttention 原论文](https://arxiv.org/abs/2309.06180)
+
+RadixAttention 解决下一层问题：新请求进来，哪些 KV 已经算过？SGLang 用压缩前缀树的边记录连续 token，节点关联其 KV 存储位置。假设两次请求都是「系统提示 → 同一工具结果」，之后才分成「写摘要」和「找矛盾」，第二次沿树匹配到分叉处即可复用公共前缀，只需 prefill 自己的后缀。运行中的请求引用相应路径；请求结束后撤销引用，节点仍可保留。显存吃紧时，从无活动引用的叶子中按最近最少使用（LRU）淘汰，保护正在使用的路径。相同机制适用于多轮对话、few-shot 模板、ReAct 工具循环和树搜索分叉。节省的是命中前缀的重复计算；首 token 延迟（TTFT）还包括排队及剩余后缀的计算，降幅取决于实际请求。[SGLang 原论文 §3，RadixAttention](https://arxiv.org/html/2312.07104v2)
+
+![RadixAttention 前缀树：复用公共 KV，计算新后缀，从空闲叶子中回收旧 KV](./LLM-MLSys/radix-attention-prefix-reuse.png)
+
 ##### 上下文编辑与缓存观测
 
 Prefix cache 匹配的是**模型实际收到的完整前缀**。设旧上下文为 `P · R · S`，其中 `R` 是曾参与上下文的 reasoning；删除后变成 `P · S`，即使 `S` 的文本未改，也不能沿用原来依赖 `P · R` 的缓存状态。影响可能超过被删 token 的长度；此前未变的 `P` 仍可能复用，并非整个缓存被清空。具体命中还受可用缓存边界、驻留时间和路由影响。
@@ -1337,6 +1535,54 @@ for t_tile:
 
 > 《From Online Softmax to FlashAttention》、《Online normalizer calculation for softmax》
 
+**为什么换了最大值，旧块还能用？** 对一条 query，设 $s_j=q^\top k_j/\sqrt d$。已经扫过的 key 只保留三个量：最大分数 $m$、以 $m$ 为基准的指数和 $\ell$，以及相同权重乘 value 后的向量和 $\mathbf a$。$\mathbf a$ 此时还没有除以分母。初始状态是 $(-\infty,0,\mathbf 0)$。
+
+$$
+\ell=\sum_{j\ \mathrm{seen}}e^{s_j-m},\qquad
+\mathbf a=\sum_{j\ \mathrm{seen}}e^{s_j-m}\mathbf v_j.
+$$
+
+读入下一块 $J$ 后，新最大值可能抬高。因为每个旧权重都满足 $e^{s_j-m'}=e^{s_j-m}e^{m-m'}$，旧分子和旧分母可以一起乘同一个系数，再累加新块：
+
+$$
+\begin{aligned}
+m'&=\max(m,\max_{j\in J}s_j), &\alpha&=e^{m-m'},\\
+\ell'&=\alpha\ell+\sum_{j\in J}e^{s_j-m'},&
+\mathbf a'&=\alpha\mathbf a+\sum_{j\in J}e^{s_j-m'}\mathbf v_j.
+\end{aligned}
+$$
+
+**手算一次基准变化。** 第一块只有一个分数 0、value 为 2，得到 $(m,\ell,a)=(0,1,2)$。第二块分数为 $\ln 2$、value 为 8，新基准让旧贡献减半，新状态为 $(\ln 2,1.5,9)$。最后输出 $9/1.5=6$，与一次性按权重 $1:2$ 求加权平均相同。这样每块用完即可丢弃分数，只需保留累积量。FlashAttention 将同一原理用于多行 query，在片上按块计算，省去把完整分数矩阵和概率矩阵写回 HBM 的开销。[FlashAttention，Algorithm 1](https://arxiv.org/pdf/2205.14135)
+
+下面用标准库实现单条 query 的前向计算。输入约定为维度相容的非空 K/V，且仅传入该 query 可见的位置，分数均有限。最后一块可以短于 `tile`。
+
+```python
+import math
+
+
+def online_softmax_attention(q, keys, values, tile=4):
+    if tile < 1 or not q or not keys or len(keys) != len(values):
+        raise ValueError("expected a positive tile size, a query and matching K/V rows")
+    scale = 1 / math.sqrt(len(q))
+    maximum, denominator = -math.inf, 0.0
+    numerator = [0.0] * len(values[0])
+
+    for start in range(0, len(keys), tile):
+        key_block = keys[start:start + tile]
+        value_block = values[start:start + tile]
+        scores = [sum(x * y for x, y in zip(q, key)) * scale for key in key_block]
+        new_max = max(maximum, max(scores))
+        rescale = math.exp(maximum - new_max)
+        weights = [math.exp(score - new_max) for score in scores]
+        denominator = rescale * denominator + sum(weights)
+        for d, previous in enumerate(numerator):
+            contribution = sum(w * v[d] for w, v in zip(weights, value_block))
+            numerator[d] = rescale * previous + contribution
+        maximum = new_max
+
+    return [x / denominator for x in numerator]
+```
+
 * (Safe) Softmax
 
   * 问题：SRAM存不下N^2的logit，因此**need to access Q and K three times**
@@ -1479,26 +1725,31 @@ https://arxiv.org/pdf/2410.01359
   - Diagram https://github.com/vllm-project/vllm/pull/2336 
   - Yes if using lossly sampling technique, e.g. Medusa’s typical acceptance (but higher acceptance rate!)
 
-- 拒绝采样的标准方法规定：
+固定同一个已生成前缀，$q$ 是草稿模型实际用于提议的分布，$p$ 是目标模型应用 temperature、top-k 等采样规则后的目标分布。草稿串行猜 $\gamma$ 个 token，目标模型借助因果掩码一次并行前向，为每个草稿位置以及全接受后的下一个位置给出分布。按顺序验证，只要首次拒绝就丢弃余下草稿，因为它们依赖的前缀已经变了。[Leviathan 等，Algorithm 1](https://proceedings.mlr.press/v202/leviathan23a.html)
 
-  - 对于草稿模型提出的词元 d ，我们以概率 min(1, P_target(d) / P_draft(d)) 接受它。其中 P_target(d) 是目标模型认为词元 d 的概率， P_draft(d) 是草稿模型认为词元 d 的概率。
+对提议 $x$，接受概率取下式。草稿给多了的部分按比例削掉，给少了的全部接受。因此经「直接接受」路径输出 $x$ 的概率为两者较小值：
 
-    - 情况一： P_target(d) <= P_draft(d)
+$$
+a(x)=\min\!\left(1,\frac{p(x)}{q(x)}\right),\qquad
+q(x)a(x)=\min(p(x),q(x))\quad(q(x)>0).
+$$
 
-      - 接受概率 alpha = min(1, P_target(d) / P_draft(d)) = P_target(d) / P_draft(d) 。
-        - 这意味着草稿模型对于词元 d 的预测要么是“过于自信”（即 P_draft(d) 远大于 P_target(d) ），要么是恰好符合或略微高估了目标模型的概率。
-      - 当草稿模型提出词元 d 时（以概率 P_draft(d) 发生），我们以 alpha 的概率接受它。
-      - 通过这条路径（草稿提议 d 并被接受）,确保了词元 d 的输出概率恰好等于目标模型希望的概率是 P_draft(d) * alpha = P_draft(d) * (P_target(d) / P_draft(d)) = P_target(d) 。
+拒绝时补一个 **recovered token**。设 $[u]_+=\max(u,0)$。总拒绝概率 $r$ 恰好等于目标分布尚未得到的概率质量，因而可按缺口重新分配：
 
-  - 如果词元 d 被拒绝（即上述接受条件未满足），为了仍然从目标分布 P_target 中采样，我们需要从一个调整后的“剩余”概率分布中采样。这个分布正比于 max(0, P_target(x) - P_draft(x)) ，其中 x 是词汇表中的任意词元。
+$$
+r=1-\sum_y\min(p(y),q(y))=\sum_y[p(y)-q(y)]_+,\qquad
+p_{\rm recover}(x)=\frac{[p(x)-q(x)]_+}{r}\quad(r>0).
+$$
 
-  - **Recovered token:** If all tokens are rejected, we can use math trick to sample a correct token from the target model distribution
+把两条输出路径加起来，就恢复了目标分布：
 
-    - → We always get >=1 token
+$$
+P(\mathrm{output}=x)=\min(p(x),q(x))+[p(x)-q(x)]_+=p(x).
+$$
 
-    - **恢复词元**就是从这个调整后的“剩余”概率分布中采样得到的词元 。
+例如词表只有 A、B，草稿分布为 (0.8, 0.2)，目标为 (0.5, 0.5)。草稿 A 以 5/8 的概率接受，直接贡献 0.5；草稿 B 全收，贡献 0.2。剩下 0.3 的拒绝概率全部补给 B，最终两者各占 0.5。即使草稿从不提议某个目标 token，残差分支也能补回它；若 $r=0$，所有提议都接受，无需计算残差分布。对每个已接受前缀重复此论证，整条输出序列与逐步目标采样同分布。它不要求同一随机种子逐字一致；有限精度、不同采样过滤或近似接受规则仍需单独验证。
 
-  - 通过这种方式（接受草稿词元，或在拒绝时使用恢复词元），算法确保了在每个解码步骤中选出的词元都严格遵循目标模型 P_target 的概率分布。这是恢复词元最根本的意义。
+每轮至少产出一个 token（忽略序列终止或长度上限）。草稿与目标越接近，平均接受率越高；是否加速，还要把起草、并行验证和废弃后缀的开销都算入耗时。
 
 - **Bonus token:** All speculative tokens may be accepted. We can sample from target model distribution normally in this case
 

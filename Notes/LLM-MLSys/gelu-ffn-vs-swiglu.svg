@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="360" viewBox="0 0 840 360" role="img" aria-labelledby="title desc">
+  <title id="title">GELU FFN 与 SwiGLU 的结构</title>
+  <desc id="desc">左边依次经过 Up、GELU、Down。右边同一输入分别经过 Gate 和 Up，只有 Gate 分支经过 SiLU，两路逐元素相乘后由 Down 投影回原宽度。</desc>
+  <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#4b5968"/></marker></defs>
+  <style>
+    text {font-family:system-ui,-apple-system,"PingFang SC",sans-serif;text-anchor:middle;fill:#192c38}
+    .heading {font-size:22px;font-weight:650} .node {font-size:18px} .label {font-size:16px}
+    .edge {fill:none;stroke:#4b5968;stroke-width:2;stroke-linejoin:round;marker-end:url(#arrow)}
+  </style>
+  <rect width="840" height="360" rx="12" fill="#f9fbfc"/>
+  <path d="M402 18V342" stroke="#cfd8db"/>
+  <text class="heading" x="202" y="34">传统 FFN（GELU）</text>
+  <text class="label" x="202" y="68">输入 x · h 维</text>
+  <text class="label" x="202" y="340">输出 y · h 维</text>
+  <text class="heading" x="620" y="34">SwiGLU</text>
+  <text class="label" x="620" y="68">输入 x · h 维</text>
+  <text class="label" x="620" y="340">输出 y · h 维</text>
+  <path class="edge" d="M202 76V104"/>
+  <path class="edge" d="M202 141V165"/>
+  <path class="edge" d="M202 202V257"/>
+  <path class="edge" d="M202 294V319"/>
+  <path class="edge" d="M620 76V87H517V104"/>
+  <path class="edge" d="M620 87H723V104"/>
+  <path class="edge" d="M517 141V165"/>
+  <path class="edge" d="M517 202V227H596"/>
+  <path class="edge" d="M723 141V227H644"/>
+  <path class="edge" d="M620 245V257"/>
+  <path class="edge" d="M620 294V319"/>
+  <rect x="126" y="106" width="152" height="34" rx="7" fill="#e5f2f1" stroke="#568780"/>
+  <text class="node" x="202" y="129">Up · h → 4h</text>
+  <rect x="126" y="259" width="152" height="34" rx="7" fill="#e5f2f1" stroke="#568780"/>
+  <text class="node" x="202" y="282">Down · 4h → h</text>
+  <rect x="436" y="106" width="162" height="34" rx="7" fill="#e5f2f1" stroke="#568780"/>
+  <text class="node" x="517" y="129">Gate · h → d</text>
+  <rect x="642" y="106" width="162" height="34" rx="7" fill="#e5f2f1" stroke="#568780"/>
+  <text class="node" x="723" y="129">Up · h → d</text>
+  <rect x="544" y="259" width="152" height="34" rx="7" fill="#e5f2f1" stroke="#568780"/>
+  <text class="node" x="620" y="282">Down · d → h</text>
+  <rect x="155" y="167" width="94" height="34" rx="7" fill="#fff4dc" stroke="#b27f2c"/>
+  <text class="node" x="202" y="190">GELU</text>
+  <rect x="470" y="167" width="94" height="34" rx="7" fill="#fff4dc" stroke="#b27f2c"/>
+  <text class="node" x="517" y="190">SiLU</text>
+  <circle cx="620" cy="227" r="17" fill="#fff4dc" stroke="#b27f2c"/>
+  <text class="node" x="620" y="233">⊙</text>
+  <text class="label" x="722" y="249">逐元素相乘</text>
+</svg>

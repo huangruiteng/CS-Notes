@@ -2169,76 +2169,31 @@ void gemmPacked(
 
 ### 并行训练
 
-#### Literature Review
+#### 并行方式总览
 
-* DDP (PyTorch DDP Paper)
+选择并行维度，先看单卡放不下什么，再看切开后哪个张量要过链路。下面的调用次数以常规 Transformer 训练和典型 Megatron 布局为例。[Megatron 并行策略](https://docs.nvidia.com/megatron/parallelism-guide) · [DeepSpeed Ulysses](https://arxiv.org/abs/2309.14509) · [DeepSeek-V3 §3](https://arxiv.org/html/2412.19437v2#S3)
 
-  * Jayarajan et al. [22] proposed to prioritize gradient synchronizations and **parameter updates based on the forward order** instead of the backward order
-    * 可能让下一次计算提前
+| 并行维度 | 切分对象 | 核心通信原语与频次 | 适用硬件与性能约束 |
+| --- | --- | --- | --- |
+| **DP / ZeRO-1、2、3** | DP 切 batch。ZeRO 逐级分片优化器状态、梯度和参数 | 普通 DP 同步一次梯度（AllReduce）。ZeRO-1/2 可用一次梯度 ReduceScatter 加一次更新后参数 AllGather，约 **$4\Psi$ 字节**。ZeRO-3 在前向后释放完整权重时，前向、反向各一次参数 AllGather，另加一次梯度 ReduceScatter，约 **$6\Psi$ 字节** | 可跨机走 RDMA。微批太小，反向计算时间就难以覆盖梯度同步。[单卡字节数推导](#通信成本对比) |
+| **TP + SP** | TP 按列、行切层内权重。Megatron SP 沿序列维切 LayerNorm、Dropout 等逐位置激活 | 典型 MHA + MLP 每层**前向 2 次、反向 2 次 AllReduce**。开启 SP 后，相应边界改用 ReduceScatter 与 AllGather 配对，理想总字节数相当 | 层内同步位于关键路径，优先放在同一高速互连域，如单机 8 卡 NVLink。跨机取决于实际互连带宽和延迟。TP 度过大还会降低小矩阵乘的效率 |
+| **CP（上下文并行）** | 一条长序列按 token 分片，每卡持有部分 query 和激活 | 每层前向，Ring Attention 一边环传 KV 块一边计算。Ulysses 在注意力前后各一次 All-to-All，在序列分片与头分片之间转置 | 128K 长上下文是典型场景，启用点取决于激活显存。GQA 下，若 Ulysses 均分 KV 头且不复制，每卡至少要分到一个 KV 头，且 KV 头数须能被并行度整除。环传 KV 可沿序列维继续切分 |
+| **PP / 1F1B / DualPipe** | 按层切 stage，按微批排流水线 | 每个微批跨越相邻 stage 时，前向用 Send/Recv 传激活，反向传激活梯度。传输量随微批 token 数、隐藏维和精度增长 | 均衡、无交织的同步 1F1B 有 $P$ 段、$m$ 个微批时，气泡占比为 **$(P-1)/(m+P-1)$**。与 GPipe 相比，理想气泡时间相同，首段待反传的微批最多 $\min(m,P)$ 个。微批过小会降低算子效率。DualPipe 用双向交织将计算与 MoE 跨机通信重叠 |
+| **EP（专家并行）** | 把 MoE 的路由专家分布到不同设备 | 每个 MoE 层前向通常有**两次 All-to-All**：dispatch 把 token 送到选中的专家，combine 把专家输出送回并聚合。反向有对应交换 | 跨机受 RDMA 延迟和带宽影响。DeepSeek-V3 在机间走 IB、机内经 NVLink 转发。热门专家会拖慢整批，V3 用动态路由偏置做无需辅助损失的专家负载均衡 |
 
-  * ByteScheduler https://i.cs.hku.hk/~cwu/papers/yhpeng-sosp19.pdf
-  * the recursive halving and doubling algorithm [30, 37] and the
-    bucket algorithm (also known as the ring algorithm) [2]. 【Accurate Large MiniBatch】
-    * While the halving/doubling algorithm con-
-      sists of 2log2(p) communication steps, the ring algorithm
-      consists of 2(p − 1) steps. This generally makes the halv-
-      ing/doubling algorithm faster in latency-limited scenarios
-      (i.e., for small buffer sizes and/or large server counts).
-    * To support non-power-of-two number of servers, we
-      used the binary blocks algorithm [30].
+DP 行按一次更新中每组参数同步一遍、每卡单向发送量计。$\Psi$ 是组内负责的参数个数，权重与梯度各按 2 字节/元素传输。组内有 $N$ 张卡时，环形通信的精确字节数还要将表中近似值乘以 $(N-1)/N$。
 
-* sparse & dense分离
+![两张 GPU 上的 DP、TP、SP、CP、PP 与 EP 切分对照](./MLSys+RecSys/parallel-training-axes.png)
 
-  * Parallax [24] explored a hybrid structure that combines parameter-server [27] and collective communications.
-    * Models are partitioned based on sparsity, where
-      dense parameters are communicated using AllReduce and
-      sparse tensors are placed to parameter servers. This design
-      avoids densifying sparse tensors and communicating empty
-      values, which is especially helpful for NLP models.
-  
-* 模型并行
-  * TP、PP是MP的特殊形式
-  * ZeRO [32] also combines data parallelism with model parallelism, but with minimum model replication to support fast training on super large models. The authors observed that main memory consumption contributors are input data, model parameters, gradients, optimizer states, and activations. Splitting input data is trivial. However, model parameters and activations are compulsory ingredients for backward passes. ZeRO addressed this problem by partitioning parameters, gradients, and optimizer states on each DDP instance.
-    * Parameters are broadcast from the owner DDP instance to all
-      others when necessary. Activations are recomputed during
-      the backward pass. Compared to PyTorch DDP, ZeRO can
-      scale to much larger models as each process only needs to
-      maintain a small partition of the model. The high scalabil-
-      ity is achieved by sacriﬁcing the training speed, as the ad-
-      ditional re-computation, broadcast, and gather overhead
-    * ZeRO obtains the same or better memory efficiency than PP without incurring functionality, performance and convergence related restrictions of PP. 【ZeRO论文】
-  
+##### DP + TP + PP，并行训练组合
 
-#### 通信成本对比
+* DP + TP + PP
+  * 把机器分成N组，组之间用DP
+  * 一组机器有M台机器，不同台之间用PP
+  * 一台机器有8张卡，不同卡之间用TP
+* https://huggingface.co/docs/transformers/v4.15.0/en/parallelism
 
-| **阶段**                     | **通信量**（单卡 communication volume） | **与 DP 对比** | **与 MP 对比**                                 |
-| ---------------------------- | --------------------------------------- | -------------- | ---------------------------------------------- |
-| 基线 DP                      | 2Ψ（All-Reduce）                        | 1x             | -                                              |
-| ZeRO-DP (P<sub>os+g</sub>)   | 2Ψ（Reduce-Scatter+All-Gather）         | 1x             | 远低于 MP 跨节点通信（如 12.5GB/s vs 300GB/s） |
-| ZeRO-DP (P<sub>os+g+p</sub>) | 3Ψ（广播 + All-Gather）                 | 1.5x           | 仍优于 MP（如 3Ψ vs 12Ψ/ 层）                  |
-
-- 激活分片通信
-  - **MP 基线**：每 Transformer 层 12×seq×hidden 通信（All-Reduce）。
-  - **ZeRO-R**：每激活检查点 1×seq×hidden 通信（All-Gather），仅为 MP 的 1/12。
-
-#### DP
-
-> PyTorch DP
->
-> https://zhuanlan.zhihu.com/p/343951042
-
-![image-20250308203837702](./MLSys+RecSys/image-20250308203837702.png)
-
-- 原理：
-  - 和PS非常接近
-- 过程
-  - 过程一（图中红色部分）：各卡分别计算损失和梯度
-  - 过程二（图中蓝色部分）：所有梯度整合到 device[0]
-  - 过程三（图中绿色部分）：device[0] 进行参数更新，其他卡拉取 device[0] 的参数进行更新
-
-![image-20250308204304450](./MLSys+RecSys/image-20250308204304450.png)
-
-![image-20250309012139694](./MLSys+RecSys/image-20250309012139694.png)
+![image-20251005212433711](./MLSys+RecSys/image-20251005212433711.png)
 
 #### Distributed Training and Communication Protocols 通信原语
 
@@ -2302,7 +2257,15 @@ for epoch, data in enumerate(dataset):
 * Streaming aggregation
 * Scatter Reduce
   * Each node have correctly reduced result of one segment!
-* **All Reduce的通信成本为**：$$T=2(N-1)\frac{K}{N}$$
+设每张卡有 $K$ 字节梯度，把每份梯度切成 $N$ 块。ReduceScatter 的每一步，各卡同时向下一卡发送一块，从上一卡接收一块并累加；走完 $N-1$ 步，每卡持有一个已汇总所有卡贡献的分块。AllGather 再走 $N-1$ 步，只转发已完成的块，最后每卡都有完整结果。四卡、每卡 100 MB 时，每步发 25 MB，两轮各走三步，因此每卡发 150 MB，也收 150 MB。
+
+$$
+V_{\rm send}=V_{\rm recv}=2(N-1)\frac K N,\qquad
+t_{\rm ring}\approx 2(N-1)\alpha+\frac{2(N-1)K}{N\,b}.
+$$
+
+$\alpha$ 是每步启动延迟，$b$ 是单卡沿环的有效单向带宽。收发全双工、同时进行，估时只计一个方向。固定 $K$ 增加卡数，发送量趋近 $2K$，启动次数却线性增长。大消息容易跑满链路，小消息或跨机高延迟时，树形归约与广播的对数步数更有利。机内 NVLink 配合机间树是一种分层方案，具体选择还取决于拓扑、拥塞和消息大小。[NCCL 双二叉树与环的实测](https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/)
+
 * https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/
 * https://zhuanlan.zhihu.com/p/72939003
 * ![image-20250309030219921](./MLSys+RecSys/image-20250309030219921.png)
@@ -2338,13 +2301,34 @@ for i in range(num_layers):
     data[i+1][t] = out.copyto(device[i])
 ```
 
-#### DDP
+#### 数据并行与训练状态分片
 
-##### Intro
+##### DP
+
+> PyTorch DP
+>
+> https://zhuanlan.zhihu.com/p/343951042
+
+![image-20250308203837702](./MLSys+RecSys/image-20250308203837702.png)
+
+- 原理：
+  - 和PS非常接近
+- 过程
+  - 过程一（图中红色部分）：各卡分别计算损失和梯度
+  - 过程二（图中蓝色部分）：所有梯度整合到 device[0]
+  - 过程三（图中绿色部分）：device[0] 进行参数更新，其他卡拉取 device[0] 的参数进行更新
+
+![image-20250308204304450](./MLSys+RecSys/image-20250308204304450.png)
+
+![image-20250309012139694](./MLSys+RecSys/image-20250309012139694.png)
+
+##### DDP
+
+###### Intro
 
 * An Introduction to Distributed Deep Learning https://sebarnold.net/dist_blog/
 
-##### PyTorch Distributed: Experiences on Accelerating Data Parallel Training
+###### PyTorch Distributed: Experiences on Accelerating Data Parallel Training
 
 * Intro
 
@@ -2411,7 +2395,7 @@ for i in range(num_layers):
     * Layer Dropping
     * Gradient Compression
 
-#### 大 Batch 训练
+##### 大 Batch 训练
 
 分布式SGD在算法方面的挑战
 
@@ -2454,7 +2438,7 @@ for i in range(num_layers):
 
 ![training_result](./MLSys+RecSys/training_result.png)
 
-#### ZeRO-DP、ZeRO-R
+##### ZeRO-DP、ZeRO-R
 
 > * trivial: Reducescatter梯度 + allgather梯度 + apply全部梯度
 >
@@ -2523,49 +2507,79 @@ for i in range(num_layers):
   - **动态优化策略**：根据硬件条件自动选择 Pa/cpu 模式。
   - **异构支持**：扩展至 CPU/TPU 集群。
 
-#### FSDP
+##### FSDP
 
 > https://pytorch.org/tutorials/intermediate/FSDP_tutorial.html
 
-#### DP + TP + PP，并行训练组合
+##### 通信成本对比
 
-* DP + TP + PP
-  * 把机器分成N组，组之间用DP
-  * 一组机器有M台机器，不同台之间用PP
-  * 一台机器有8张卡，不同卡之间用TP
-* https://huggingface.co/docs/transformers/v4.15.0/en/parallelism
+| **阶段**                     | **通信量**（单卡 communication volume） | **与 DP 对比** | **与 MP 对比**                                 |
+| ---------------------------- | --------------------------------------- | -------------- | ---------------------------------------------- |
+| 基线 DP                      | 2Ψ（All-Reduce）                        | 1x             | -                                              |
+| ZeRO-DP (P<sub>os+g</sub>)   | 2Ψ（Reduce-Scatter+All-Gather）         | 1x             | 远低于 MP 跨节点通信（如 12.5GB/s vs 300GB/s） |
+| ZeRO-DP (P<sub>os+g+p</sub>) | 3Ψ（广播 + All-Gather）                 | 1.5x           | 仍优于 MP（如 3Ψ vs 12Ψ/ 层）                  |
 
-![image-20251005212433711](./MLSys+RecSys/image-20251005212433711.png)
+表中 $\Psi$ 是这个数据并行组负责的参数个数，通信量按**每卡发出的元素数**计，忽略有限组大小的因子。设组内有 $N$ 卡，参数和梯度通信均为 2 字节/元素。普通 DP 的梯度 AllReduce 等价于一次 ReduceScatter 加一次 AllGather。ZeRO-1/2 的一种等量实现是先规约并分散梯度，各卡更新自己负责的权重，再收齐更新后的参数。ZeRO-3 若前向后立即释放完整参数，反向就要重新收集：合计**两次参数 AllGather 和一次梯度 ReduceScatter**。按每组参数各执行一遍前向、反向和同步来算：
 
-#### PP: pipeline parallelism
+$$
+V_{\rm DP,\ ZeRO1/2}=4\Psi\frac{N-1}{N}\ \text{bytes},\qquad
+V_{\rm ZeRO3}=6\Psi\frac{N-1}{N}\ \text{bytes}.
+$$
 
-> Pros：实现简单，提升吞吐量
+用两张卡看 ZeRO-1/2 的两遍通信。卡 0 负责 A 分片，卡 1 负责 B 分片。更新前，卡 0 把 B 的梯度发给卡 1，卡 1 把 A 的梯度发给卡 0。各自更新后，两卡再交换新 A 和新 B。每卡先发半份梯度，再发半份权重，两者精度相同时，两遍的字节数相等。
+
+梯度若用 FP32 传输，应按 4 字节单独计；跨微批保留权重、梯度累积或重新分片，也会改变各原语的调用次数。优化器状态占用的显存另算。[ZeRO 原论文 §7](https://arxiv.org/html/1910.02054v3#S7)
+
+- 激活分片通信
+  - **MP 基线**：每 Transformer 层 12×seq×hidden 通信（All-Reduce）。
+  - **ZeRO-R**：每激活检查点 1×seq×hidden 通信（All-Gather），仅为 MP 的 1/12。
+
+#### 层内、序列、流水线与专家并行
+
+##### TP: Tensor Parallelism
+
+> Pros: 
 >
-> Cons：不能降低延时
+> * 可以降低延时
+> * 单层显存占用低
+>
+> Cons: 
+>
+> * 较为复杂，需要同步
+> * 传输大量数据，通常只在单机多卡内的nvlink使用
 
-* **PP splits a model horizontally across layers** running each partition on a different device and **use micro-batching to hide the pipeline bubble** [10, 11]. Model functionalities such as tied-weights and batch-normalization are difficult to implement due to horizontal splitting and micro-batching, respectively. 
-* G-pipe
-  * 思路：大batch拆成若干个小batch，这样每个节点可以pipeline执行多个小batch
-  * partitions both model parameters and total activations but **requires a batch size proportional to number of pipeline partitions to hide the pipeline bubble**. **The large batch size can affect the convergence rate, while also requiring significant memory to store activations.** 
-* PipeDream
-  * 思路：每个节点交替进行forward、backward，尽早启动backward的流水线
-  * keeps multiple copies of stale parameters to hide the pipeline bubble without increasing the batch size significantly, making it less memory efficient. 
-  * the implementation is not equivalent to the standard DL training and has implications on training convergence.
-  * ![image-20250415030814219](./MLSys+RecSys/image-20250415030814219.png)
+###### tensor切分
 
-* DualPipe
-  * compared with ZB1P (Qi et al., 2023b) and 1F1B (Harlap et al., 2018), DualPipe significantly reduces the pipeline bubbles
-    while only increasing the peak activation memory by 1
-    𝑃𝑃 times. Although DualPipe requires
-    keeping two copies of the model parameters, this does not significantly increase the memory
-    consumption since we use a large EP size during training. Compared with Chimera (Li and
-    Hoefler, 2021), DualPipe only requires that the pipeline stages and micro-batches be divisible by
-    2, without requiring micro-batches to be divisible by pipeline stages. In addition, for DualPipe,
-    neither the bubbles nor activation memory will increase as the number of micro-batches grows.
-  * ![image-20250501025515656](./MLSys+RecSys/image-20250501025515656.png)
-  * ![image-20250501025502918](./MLSys+RecSys/image-20250501025502918.png)
+![image-20251005133528634](./MLSys+RecSys/image-20251005133528634.png)
 
-#### SP (sequence parallelism)
+###### Trivial形式
+
+* 动机：PP下，单卡无法容纳模型中显存占用最大的层
+* 本质：拆分W
+  * 按列拆分W：
+    * 最后all gather
+  * 按行拆分W：
+    * X只需要部分
+    * 最后all reduce
+
+![20250427-033638](./MLSys+RecSys/20250427-033638.jpeg)
+
+###### transformer的TP
+
+![image-20251005135821234](./MLSys+RecSys/image-20251005135821234.png)
+
+###### MLP的TP
+
+* 三次matmul，**只用做一次同步**
+
+![image-20251005135212541](./MLSys+RecSys/image-20251005135212541.png)
+
+###### Attn的TP
+
+* 也只需一次同步
+  * 利用多头并行
+
+##### SP (sequence parallelism)
 
 > 也参考 LLM-MLSys —— Long Context优化
 
@@ -2585,50 +2599,88 @@ for i in range(num_layers):
 
 ![image-20250513225320471](./MLSys+RecSys/image-20250513225320471.png)
 
-#### TP: Tensor Parallelism
+##### CP 与长上下文注意力
 
-> Pros: 
+同一条序列分给两张卡后，各卡的 query 仍要访问因果掩码允许的远端 KV。环形注意力逐块传 KV，分块计算再合并 softmax 结果。不同位置的有效工作量随因果掩码变化，Striped Attention 通过交错分配位置来改善负载均衡。[Ring Attention 与 Striped Attention](./LLM-MLSys.md#分布式并行注意力)
+
+##### PP: pipeline parallelism
+
+> Pros：实现简单，提升吞吐量
 >
-> * 可以降低延时
-> * 单层显存占用低
->
-> Cons: 
->
-> * 较为复杂，需要同步
-> * 传输大量数据，通常只在单机多卡内的nvlink使用
+> Cons：不能降低延时
 
-##### tensor切分
+* **PP splits a model horizontally across layers** running each partition on a different device and **use micro-batching to hide the pipeline bubble** [10, 11]. Model functionalities such as tied-weights and batch-normalization are difficult to implement due to horizontal splitting and micro-batching, respectively.
+* G-pipe
+  * 思路：大batch拆成若干个小batch，这样每个节点可以pipeline执行多个小batch
+  * partitions both model parameters and total activations but **requires a batch size proportional to number of pipeline partitions to hide the pipeline bubble**. **The large batch size can affect the convergence rate, while also requiring significant memory to store activations.**
+* PipeDream
+  * 思路：每个节点交替进行forward、backward，尽早启动backward的流水线
+  * keeps multiple copies of stale parameters to hide the pipeline bubble without increasing the batch size significantly, making it less memory efficient.
+  * the implementation is not equivalent to the standard DL training and has implications on training convergence.
+  * ![image-20250415030814219](./MLSys+RecSys/image-20250415030814219.png)
 
-![image-20251005133528634](./MLSys+RecSys/image-20251005133528634.png)
+同步、无交织的 **1F1B** 在预热后交替跑一次前向、一次反向。若 $P$ 个 stage 负载均衡、每批拆成 $m$ 个微批，忽略通信，则有效工作占 $m$ 份时隙，填充和排空气泡合计占 $P-1$ 份：
 
-##### Trivial形式
+$$
+f_{\rm bubble}=\frac{P-1}{m+P-1}.
+$$
 
-* 动机：PP下，单卡无法容纳模型中显存占用最大的层
-* 本质：拆分W
-  * 按列拆分W：
-    * 最后all gather
-  * 按行拆分W：
-    * X只需要部分
-    * 最后all reduce
+例如 4 个 stage 跑 8 个微批，气泡约占 $3/11$。与相同条件下先全前向再全反向的 GPipe 相比，基本 1F1B 的收益是尽早释放激活；首段同时挂起的微批数至多为 $\min(m,P)$，后段更少。DualPipe 则从两端进微批，双向交织计算与 MoE 跨机通信，重叠收益取决于实际算子和链路耗时。[Megatron 流水线分析](https://arxiv.org/abs/2104.04473) · [DeepSeek-V3 §3.2.1](https://arxiv.org/html/2412.19437v2#S3.SS2.SSS1)
 
-![20250427-033638](./MLSys+RecSys/20250427-033638.jpeg)
+* DualPipe
+  * compared with ZB1P (Qi et al., 2023b) and 1F1B (Harlap et al., 2018), DualPipe significantly reduces the pipeline bubbles
+    while only increasing the peak activation memory by 1
+    𝑃𝑃 times. Although DualPipe requires
+    keeping two copies of the model parameters, this does not significantly increase the memory
+    consumption since we use a large EP size during training. Compared with Chimera (Li and
+    Hoefler, 2021), DualPipe only requires that the pipeline stages and micro-batches be divisible by
+    2, without requiring micro-batches to be divisible by pipeline stages. In addition, for DualPipe,
+    neither the bubbles nor activation memory will increase as the number of micro-batches grows.
+  * ![image-20250501025515656](./MLSys+RecSys/image-20250501025515656.png)
+  * ![image-20250501025502918](./MLSys+RecSys/image-20250501025502918.png)
 
-##### transformer的TP
+##### EP 与 MoE 专家路由
 
-![image-20251005135821234](./MLSys+RecSys/image-20251005135821234.png)
+路由器按 token 选择专家，dispatch 把输入送到专家所在的卡，combine 将输出送回并按路由权重合并。热门专家会让同组其他卡等待，扩容时要同时看每个专家收到的 token 数和跨节点流量。[DeepEP 的 dispatch 与 combine](#deep-ep-deepseek)
 
-##### MLP的TP
+#### Literature Review
 
-* 三次matmul，**只用做一次同步**
+* DDP (PyTorch DDP Paper)
 
-![image-20251005135212541](./MLSys+RecSys/image-20251005135212541.png)
+  * Jayarajan et al. [22] proposed to prioritize gradient synchronizations and **parameter updates based on the forward order** instead of the backward order
+    * 可能让下一次计算提前
 
-##### Attn的TP
+  * ByteScheduler https://i.cs.hku.hk/~cwu/papers/yhpeng-sosp19.pdf
+  * the recursive halving and doubling algorithm [30, 37] and the
+    bucket algorithm (also known as the ring algorithm) [2]. 【Accurate Large MiniBatch】
+    * While the halving/doubling algorithm con-
+      sists of 2log2(p) communication steps, the ring algorithm
+      consists of 2(p − 1) steps. This generally makes the halv-
+      ing/doubling algorithm faster in latency-limited scenarios
+      (i.e., for small buffer sizes and/or large server counts).
+    * To support non-power-of-two number of servers, we
+      used the binary blocks algorithm [30].
 
-* 也只需一次同步
-  * 利用多头并行
+* sparse & dense分离
 
+  * Parallax [24] explored a hybrid structure that combines parameter-server [27] and collective communications.
+    * Models are partitioned based on sparsity, where
+      dense parameters are communicated using AllReduce and
+      sparse tensors are placed to parameter servers. This design
+      avoids densifying sparse tensors and communicating empty
+      values, which is especially helpful for NLP models.
 
+* 模型并行
+  * TP、PP是MP的特殊形式
+  * ZeRO [32] also combines data parallelism with model parallelism, but with minimum model replication to support fast training on super large models. The authors observed that main memory consumption contributors are input data, model parameters, gradients, optimizer states, and activations. Splitting input data is trivial. However, model parameters and activations are compulsory ingredients for backward passes. ZeRO addressed this problem by partitioning parameters, gradients, and optimizer states on each DDP instance.
+    * Parameters are broadcast from the owner DDP instance to all
+      others when necessary. Activations are recomputed during
+      the backward pass. Compared to PyTorch DDP, ZeRO can
+      scale to much larger models as each process only needs to
+      maintain a small partition of the model. The high scalabil-
+      ity is achieved by sacriﬁcing the training speed, as the ad-
+      ditional re-computation, broadcast, and gather overhead
+    * ZeRO obtains the same or better memory efficiency than PP without incurring functionality, performance and convergence related restrictions of PP. 【ZeRO论文】
 
 ### Parameter Server
 

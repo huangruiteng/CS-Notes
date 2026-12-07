@@ -2281,6 +2281,89 @@ print(rewards, advantages)
 
 把这条链路放回已有研究。AppWorld 把可执行状态与验收做成环境。ToolSpace 从工具调用依赖扩展可解任务。LoopX 可以在固定模型和预算的条件下复用环境快照、受控变化和独立验收，检查换会话后的决策。若进一步学习，先明确准备更新的是领域规则、调用编排还是模型权重。[AppWorld 的状态型验收](./AI-Applied-Algorithms.md#appworld--bfcl-v3从可执行-app-世界到-function-calling-专项评测) · [长程 Goal 的领域能力组合](./AI-Agent-Engineering.md#长程-goal-的领域能力组合)
 
+### RL 训练轨迹审计：从指标异常到干预验证
+
+**Reward 说明拿到了什么结果，trajectory 说明怎样得到这个结果。**在 RLVR（Reinforcement Learning with Verifiable Rewards，可验证奖励强化学习）中，终局测试可能只返回 0 / 1。同样通过测试，一条轨迹搜索 100 次，另一条只搜索 10 次，终局奖励仍可能相同；多出的 90 次搜索是否有价值，需要检查过程。作者提到的 16k / 32k token 上限是其训练设置示例，不是通用标准；超长、超时只能暴露部分严重问题，预算内的低效行为也值得审计。
+
+来源：[Jiaqi Wang（王家琪），《RL Training Notes (1): A Practical Guide to Reading Trajectories》](https://kokolerk.github.io/blog/rl-trajectory-audit/)，2026-12，2026-12-07 读取中文正文与两张方法图。文章基于作者在基模公司的 RL post-training 实习经验，给出诊断习惯、示意轨迹和干预方向，没有报告受控消融或量化改进幅度。文中的 step 编号和代码片段应作为行为示例理解，不能当作已发布实验日志。
+
+工业级 post-training 的排查对象包括数据、环境、reward、rollout 基础设施和持续变化的策略行为。算法之外，还要构建环境、准备数据、启动训练、看指标、读轨迹，再修正配置并重跑。这不意味着论文方法不重要，而是训练收益可能被其他环节抵消：只看 reward 曲线，无法分清模型学会了新策略、找到了评分捷径，还是环境发生了变化。
+
+#### 两层审计：先选样本，再检查具体行为
+
+![两层审计：指标监控筛选异常与趋势，人工或 Agent 检查轨迹并提出归因](./Reinforcement-Learning/rl-trajectory-two-layer-audit.png)
+
+图源：[原文两层审计图](https://kokolerk.github.io/images/blog_rl/two-layer-audit.svg)。指标层向下触发轨迹检查，图中的归因仍需运行日志和对照验证；指标本身不会直接解释原因。
+
+| 指标类别 | 看什么 | 要区分的解释 |
+| --- | --- | --- |
+| Length | Token length、step 数、总长度的分布 | 有效探索增加，还是重复搜索、无效推理增加 |
+| Reward | Total reward、format reward；上涨、平台或突降 | 解题策略进步、奖励捷径、能力瓶颈，或数据／环境／训练配置变化 |
+| Error | Timeout、token budget exceeded、运行错误数量与占比 | 任务太难、探索过长、预算设置，或工具与基础设施故障 |
+| Thinking | Think token 占比、重复模式 | 任务确需推理，还是思考空转、推理与行动脱节 |
+
+第二层优先看错误轨迹、异常长轨迹、平台期中长度持续增加的轨迹，以及同题 reward 从 0 变 1 的轨迹。上涨时检查是否真的学到新策略；平台时检查探索是否有效；下降时同时检查行为退化和环境变化。不要只在训练崩溃后才读轨迹，也不要把这些高风险样本中的异常比例直接当作全体发生率。
+
+**同题跨 checkpoint 对照尤其有用。**比较是否更快定位关键文件、减少重复搜索、形成更合理的修改与验证流程。尽量匹配任务初态、数据分布、harness／verifier 版本、解码与采样条件、token／runtime 预算，避免把任务变简单或 rollout 配置变化记成模型能力提升。完整执行配置与行为诊断的记录方式可对照 [AgentCompass](./AI-Applied-Algorithms.md#agentcompass评测对象不是裸模型而是完整执行配置)。
+
+#### 四阶段框架：检查信息是否改变了下一步行动
+
+![Coding 轨迹四阶段：定位、规划、执行、验证及典型异常；虚线表示执行后回到规划](./Reinforcement-Learning/rl-trajectory-four-stage.png)
+
+图源：[原文四阶段图](https://kokolerk.github.io/images/blog_rl/four-stage-trajectory.svg)。这是一套行为分类，不是要求 Agent 严格按顺序执行。图中执行到规划的回线说明流程可以往返；验证失败后也可能重新定位、规划或修改。
+
+| 阶段 | 典型坏模式与示例 | 审计要追问什么 |
+| --- | --- | --- |
+| Search / Localization：搜索与定位 | 在 `src/` 重复搜索同一函数，扩大到全仓库仍得到原来的文件，读到关键文件后又回到相同搜索 | 当前搜索假设是什么？前次结果消除了什么未知？下一次为何换范围或查询词？ |
+| Planning：规划 | 过早认定是缓存问题；改 cache key 失败后仍只换 key 实现，未检查失效、并发或状态同步等可能性 | 是否拆解关键子问题，写清假设、约束和边界，覆盖主要解释，并设计能推翻假设的验证？ |
+| Execution：执行 | 编辑连续失败，只在 `x=1` 的空格写法间试错，没有依据错误反馈重新读取或定位 | 每次动作是否有目的、产生有效变化？失败反馈是否改变策略？ |
+| Verification：验证 | 只运行自行构造的 happy-path test，未覆盖原始 bug 的边界条件，就宣布完成 | 测试是否真的检验任务要求与关键假设？Verifier 能否区分正确实现和看似通过的错误实现？ |
+
+图中「有效 edit 极少」要结合正文理解：健康轨迹可以花很多步骤读取、搜索和规划，不能用 edit 占比低判坏。核心是动作有没有新增证据或推进状态。反过来，代码改动多、工具调用多、模型自行测试通过，也都不是进展或任务完成的充分条件。
+
+#### Loop：重复现象、训练信号与熵要分别判断
+
+**Token-level loop** 是重复 token、短语或代码片段，例如在思考中反复认定问题出在 parser，却迟迟不读文件。**Tool-level loop** 是跨步骤重复工具行为，例如不断搜索同一组 TODO，只更换大小写或加行号参数，返回相同命中，后续也没有利用结果。后者单看每次调用可能合理，需要把调用、反馈和下一步连起来看。
+
+作者提出三条值得验证的机制：
+
+1. 只奖励终局成败时，成功但低效的中间行为未必受到区分，重复可能一直保留。
+2. 在使用组内 reward normalization 的 GRPO 中，同题所有 rollout 都陷入 loop、获得相同奖励时，缺少可比较的组内差异。以常见标准化优势为例：
+
+   $$
+   \hat A_i=\frac{R_i-\bar R}{\sigma_R+\varepsilon}.
+   $$
+
+   其中 $R_i$ 为第 $i$ 条轨迹的奖励，$\bar R$、$\sigma_R$ 为同题组内均值与标准差，$\varepsilon$ 为防除零的小量。全组同分时分子为零，结果奖励对应的策略梯度项没有组内学习信号；原始 reward 为 1 也可能如此。**这不等于所有训练损失或梯度都为零**，KL、其他奖励、辅助目标及零方差处理取决于实现。更多机制见 [GRPO](#grpo-group-relative-policy-optimization--deepseekmath) 与 [DAPO 动态采样](#dapo-动态采样按有效题组凑满训练批次)。
+3. 重复模式可能在后续 rollout 中持续出现，但是否形成自我强化、是否伴随 entropy collapse（生成分布的熵塌缩），仍需检查实际的 token-level entropy、生成分布与 repetition statistics。文本重复不能直接证明熵塌缩。
+
+正常探索也会重试同一操作，例如环境状态已改变或前次故障具有暂时性。判断有害 loop 要同时看频率、持续步数、信息增益、预算消耗、有效 rollout 比例和随训练变化的趋势，而不是见到重复就处罚。本文没有给出可通用采用的重复率阈值。
+
+#### 从现象归因到干预，再用新 rollout 验证
+
+| 观察到的现象 | 待验证的解释 | 下一步排查或干预 |
+| --- | --- | --- |
+| 思路基本合理，编辑质量差、反复试错 | 能力不足、训练不充分，也可能是工具反馈不足 | 结合失败片段检查训练配置；针对薄弱能力补数据、SFT 冷启动或课程学习 |
+| 大量 timeout | 题太难、探索太长、runtime 不足，或推理服务异常 | 对照轨迹和运行日志，区分 Data / Policy / Infra；不统一归成模型能力不足 |
+| 测试通过，实现却错误 | Verifier 漏测，奖励与真实目标不一致 | 修复验证器，补边界和反例，检查 shortcut 与潜在 reward hacking |
+| 固定搜索模式、重复读同一文件 | 搜索策略、prompt 或工具接口问题 | 检查已有观察是否充分，改搜索指导或工具反馈，再看行为是否改变 |
+| 长时间思考而无有效行动 | Reasoning 与 Action 脱节 | 联合检查模型训练与 prompt，不以思考长度单独判定 |
+| 多条轨迹同期异常、abort request 增多 | KV cache、并发、资源调度或 inference engine 负载问题 | 检查 rollout／inference 日志；过多 sub-agent 也可能推高负载 |
+
+表中都是排查方向，不是「看到症状就确定根因」。模型侧可检查 learning rate、batch size 和算法配置；数据／环境侧检查题目是否合理、reward／verifier 是否可靠、prompt 与工具是否提供必要信息；基础设施侧检查资源和请求处理。设施故障与有效策略失败如何进入训练，沿用[训练样本有效性](#从一次运行到可用的训练样本)的区分。
+
+闭环为 **Metric Monitoring → Trajectory Inspection → Diagnosis → Intervention → Verification**。改动后在相同或可比较的任务分布上重新 rollout，同时看 success rate、token consumption、error rate 和原异常行为是否减少。减少重复搜索可能让困难题过早停止探索；只有目标行为减少，不能据此宣布整体改善。
+
+可把一次审计记录为「现象与分母 → 对应 step / 调用 / 返回值 → 多个竞争解释 → 仍缺证据 → 单项干预 → 匹配条件下的复测结果」。这是便于复用的整理建议，不是原文提供的日志 schema，也不是已经执行的实验。
+
+#### Agent 辅助审计：定向检查与开放发现并用
+
+人读轨迹会有主观差异，人工抽样也覆盖不了长尾；自动监控用于观察整体状态，Agent 可扩大检查范围。作者建议给 Agent 明确的诊断任务和相应轨迹文件，检查重复工具调用、edit 是否推进、思考重复、潜在奖励投机、跨 checkpoint 行为变化，并定位可核对的证据。
+
+**Hypothesis-driven audit** 围绕预设假设找证据，效率高，但可能只找到提示词暗示的问题；**open-ended audit** 不预设具体坏模式，让 Agent 比较轨迹、发现其他变化，两者应并用。审计结果仍需人工判断和运行证据核实，不能接受一句流畅的归因就直接改训练。对于疑似 reward hacking，还要区分「出现可疑行为」与「该行为因果上带来了得分」，见 [AgentCompass 的检测边界](./AI-Applied-Algorithms.md#agentcompass评测对象不是裸模型而是完整执行配置)。
+
+作者将这种协作概括为人提出问题、判断证据和决定干预，Agent 扩大覆盖、整理信息、发现异常，并联系到其 on-policy distillation / TCoD 研究中的数据质量问题。原文未给出自动审计的召回率、误报率、稳定性、运行费用或实现仓库，不能据此声称已实现可靠的自动训练诊断或自我改进系统。
+
 ### 仓库级训练环境的校准、进化与 SFT
 
 RepoFactory 把真实仓库加工成整库重建题。**先用便宜的反馈修坏题，再用结构信号改有效题，最后在验收通过的环境上采教师轨迹，用轨迹做离线 SFT。** 修复与改题属于同一个环境进化循环（Environment Evolution Loop，EEL）。验收在每轮改题后都要重跑。最终的学习收益由另一批评测题上的学生成绩衡量。 [论文 v2](https://arxiv.org/html/2611.21152v2) · [论文图 1](https://arxiv.org/html/2611.21152v2#S2.F1) · [机器之心解读](https://mp.weixin.qq.com/s/8BKmJDMmLslP67CrezrC9Q)
@@ -2650,32 +2733,124 @@ $$
 
 > TODO: 大模型RL训练框架的进化之路 http://xhslink.com/o/2MvDgQlctwI  非常好的文章
 
-### 挑战：训推一体
+大规模 Agentic RL 训练系统的核心矛盾只有两个：**系统侧的极度长尾与资源错配**（推理访存受限、训练计算受限、环境/工具执行长尾拖垮同步屏障），以及**算法侧的分布漂移与数值失配**（放开异步后的策略陈旧度、训推引擎精度/算子差异、外部 Harness 重分词漂移与环境作弊）。本节把单卡/多卡训推瓶颈、Partial Rollout、权重同步、有界异步控制、沙箱分叉底座与代表框架（veRL / Mooncake / 异步解耦路线）串成完整的系统工程视角。
 
-* RL的训练的workload包含既包含LLM训练的workload（计算bound），也包含推理的workload（访存bound），这导致RL训练的效率较低，依赖训推一体的高效训练
-* ![image-20251007143316174](./Reinforcement-Learning/image-20251007143316174.png) 
+### 训推瓶颈与架构演化：共卡同步 vs 池化解耦异步
 
-### Partial Rollout
+RL 的训练 workload 同时包含 LLM 训练（**计算受限 / Compute-bound**）与自回归采样推理（**访存受限 / Memory-bound**），在 Agent 场景还叠加了大量毫秒到数十分钟不等的外部环境编译、单测与网络 I/O 等待。传统同步框架下，推理采样往往占总训练时间的 **60% 以上**，核心瓶颈集中在三点：
 
-#### Intro
+1. **单 GPU 内生成长度分布不均**：同一 Batch 中短回答早早输出 EOS，长回答（长 CoT 或多轮工具循环）继续占着执行槽位，有效并行度随步数断崖下跌。
+2. **单 GPU 内超长序列导致 KV Cache 显存爆炸**：序列拉长后 KV Cache 挤压可并发的 Batch Size，进一步拉低解码吞吐。
+3. **多 GPU 间生成负载严重不均（Straggler Problem）**：同步 GRPO/PPO 必须等本轮 Batch 内全部轨迹完成才能进入打分（Reward）与梯度更新（Trainer）；最慢 5% 的复杂编译/测试轨迹会让其余卡在同步屏障前大面积空转。
 
-![image-20251007143441936](./Reinforcement-Learning/image-20251007143441936.png)
+![训推一体优化的强化学习框架与长度分布不均导致的吞吐塌缩](./Reinforcement-Learning/image-20251007143316174.png)
 
-#### Mooncake + RL
+*上图实测清晰量化了长尾代价（Batch=128、峰值吞吐 5000–6000 toks/s）：固定步数「非自动停止」在 8k / 16k 下吞吐为 3300 / 1933 toks/s；开启真实「自动停止」后，因早停样本留下空洞、全批等待少数长尾，8k 跌至 1973 toks/s，16k 直接跌到 **578 toks/s**（不足峰值的 10%）。*
 
-![image-20251005222409248](./Reinforcement-Learning/image-20251005222409248.png)
+围绕这组矛盾，工业界 RL 系统演化出两条主流拓扑：
 
-### veRL
+| 架构范式 | 代表系统 | 硬件部署方式 | 优点 | 核心瓶颈与适用场景 |
+| --- | --- | --- | --- | --- |
+| **共卡时分同步（Colocated Sync）** | veRL（HybridFlow）、Kimi K1.5 | 同一批 GPU 交替跑 Rollout 与 Train，靠引擎切换（Offload / Resharding）复用显存 | 严格 on-policy（无策略陈旧度）；所有卡 100% 投入当前阶段，中小规模算力利用率高 | 存在训推切换开销与长尾同步气泡；遇到几分钟级编译/沙箱长尾时气泡放大，适合纯推理/短工具链 |
+| **池化解耦异步（Disaggregated Async）** | AReaL、大规模异步 Agentic RL | Rollout 池、Sandbox 池、Learner 池物理分离，轨迹经异步缓冲队列流向 Learner，新权重异步广播回 Rollout | 彻底消除同步屏障与长尾空转，各池按计算/访存/CPU 特征独立配比与扩缩（甚至复用 PD 分离） | 引入策略陈旧度（Staleness）、多版本轨迹拼接、训推数值失配与双向背压控制；适合长程多轮 Agentic RL |
+
+### Partial Rollout、跨卡调度与快速权重同步
+
+#### 可中断 Partial Rollout 与跨 GPU 统一调度
+
+为同时打掉“单卡长尾气泡”和“跨卡负载倾斜”，需要三项推理侧协同机制：
+
+- **Partial Rollout（可中断分段采样）**：在长度预算或权重更新边界，不强制杀掉尚未跑完的长尾请求，而是将其截断/暂停并**把已生成状态与 KV Cache（或精确前缀）暂存回 Buffer**，先放行本轮已完成的样本进入 Reward 与 Trainer；未完成的长尾在下轮加载新权重后继续续跑。
+- **跨 GPU 统一调度分配**：打破静态数据并行把题目写死在单卡上的做法，由全局调度器动态将长短样本按进度重新派发到空闲 GPU，拉平各卡完成时间。
+- **投机采样（Speculative Decoding）加速**：在不改变目标分布的前提下加速低并发长尾解码阶段（无损证明见 [Speculative Decoding](./LLM-MLSys.md#speculative-decoding)）。
+
+![Partial Rollout 技术示意图与跨 GPU 统一调度对比](./Reinforcement-Learning/image-20251007143441936.png)
+
+*上图左侧展示了 S2、S7、S14 等长尾请求在迭代边界被切分并跨轮续跑，把原本拖长整轮的空白气泡压平；右侧对比了静态 DP 倾斜与跨 GPU 统一调度拉平负载的效果。*
+
+#### 权重同步与 Mooncake + RL（Kimi K1.5 架构）
+
+在异步或高频迭代 RL 中，Learner 更新权重后必须尽快推给 Rollout 引擎，同时避免长时间阻塞采样。Kimi K1.5 与 Mooncake 的结合给出了两个关键工程件：
+
+1. **Checkpoint Engine 快速权重传递**：Megatron Sidecar（训练）与 vLLM Sidecar（推理）协同，通过训练侧 Offload、格式转换/分片注册、同机 Shared Memory 零拷贝与跨机 RDMA 传输，配合 `etcd` 协调，把新权重快速热更新到 Rollout 节点，减少训推切换空窗。
+2. **结合 Replay Buffer 的 Partial Rollout 状态接续**：Rollout 侧显式区分三类终止原因——`normal stop`（正常结束）、`cut by length`（达本轮长度/时间配额，保存至 Replay Buffer 留待下轮续跑并配合暂存 KV Cache 减少重算）、`repeat, early stop`（检测复读提前熔断）。
+
+![Kimi K1.5 强化学习训练中的 Mooncake 系统总览与 Partial Rollout](./Reinforcement-Learning/image-20251005222409248.png)
+
+> **带宽账意识**：权重同步不是免费的。70B BF16 权重约 140 GB，671B MoE（FP8）约 671 GB；即使走跨机 RDMA 组播/P2P，也需要数秒至十余秒。在大规模异步管线中，应把权重同步做成**流水线异步广播 + 分批滚动切换**（或按每 $K$ 步批量同步），并在切权期间允许在跑沙箱保持暂停/运行而不被强杀。
+
+### 异步陈旧度（Staleness）治理与数值一致性三道防线
+
+放开异步与 Partial Rollout 后，单条轨迹往往跨越多个权重版本（前 10 轮由 $\theta_{k-2}$ 采样、后 5 轮由 $\theta_k$ 采样）。如果直接拿普通同步 GRPO 公式硬训，极易出现梯度爆炸或策略坍缩。生产管线必须同时守住三条防线：
+
+#### 1. 有界陈旧度窗口（Bounded Staleness $\tau_{\max}$）与双向背压
+
+- **版本级记账与窗口门禁**：每段生成 token 显式附带生成它的 `policy_version` 与采样端真实 `behavior_logprob`。Learner 消费前校验轨迹中最旧 token 的滞后步数：
+  $$\text{current\_step} - \min_{t \in \tau} \text{policy\_version}(t) \le \tau_{\max}$$
+  超出 $\tau_{\max}$（典型值如 2–8 个更新步，视学习率与 KL 漂移速率定）的样本直接丢弃或降权，避免失去 [off-policy overlap](#overlapclipping-与置信区间) 导致重要性权重方差爆炸。
+- **Rollout ↔ Learner 双向背压**：
+  - 若 Rollout 产出过快、Buffer 积压导致平均 staleness 逼近 $\tau_{\max}$，立刻对新题派发施加背压（暂停入队或降低 Rollout 并发），避免白烧算力产出一堆必然被丢弃的过期样本；
+  - 若 Learner 消费过快出现饥饿，则动态扩容 Rollout 并发或调整 [DAPO 动态采样](#dapo-动态采样按有效题组凑满训练批次) 的候选题过采倍率。
+
+#### 2. 训推数值失配校正与解耦目标函数
+
+即使权重完全一致，推理引擎（vLLM/SGLang、FP8/INT8 量化、PagedAttention 融合 kernel、动态 batch 归约顺序）与训练引擎（Megatron/FSDP、BF16）算出的逐 token 对数概率仍存在系统性偏差（见 [RL 训推不一致](./LLM-MLSys.md#跨层诊断重新检查共同假设与故障边界)）。异步采样又叠加了版本滞后，因此必须显式区分三个分布：
+
+- **$\pi_{\text{behav}}$**：推理采样引擎实际生成该 token 时的行为分布（必须直接落盘 `behavior_logprob`，不能仅用训练引擎重算替代）；
+- **$\pi_{\text{prox}}$（或训练侧重算的 $\pi_{\text{old}}$）**：训练侧近端信任域参考；
+- **$\pi_\theta$**：当前正在做梯度更新的策略。
+
+实践中常组合 **截断重要性采样（Truncated IS）** 与 **解耦 PPO / DAPO Clip-Higher**（见 [DAPO 非对称裁剪](#dapo-非对称裁剪如何影响正负优势)）：
+1. 用截断重要性权重 $w_t = \min\!\bigl(c_{\max},\, \frac{\pi_{\text{prox}}(a_t\mid s_t)}{\pi_{\text{behav}}(a_t\mid s_t)}\bigr)$ 修正推理引擎数值失配与异步旧策略偏移，防止极小分母引爆单步梯度；
+2. 配合非对称裁剪 `[1 - ε_low, 1 + ε_high]`（如 `[0.8, 1.28]`）抑制熵塌缩，并对过长/高漂移样本引入中心化校正或 KL/熵监控熔断。
+
+#### 3. 序列级精确对齐：TITO 前缀树与重置分叉
+
+在多轮 Agentic RL 中，除了权重滞后，还有两类极易被忽视的“静默分布破坏”：
+- **重分词漂移**：外部黑盒 Harness 走文本 JSON 往返会改变 BPE 切分边界，必须用服务端 **TITO 会话级 Token 前缀树** 锁定精确 `token_ids` 与 `loss_mask`（详见 [TITO 前缀树](#追到训练服务与最终证据)）。
+- **上下文压缩/重置断代**：长任务触发重置后，不能丢弃旧探索分支，也不能把重置前后强行拼成单条扁平序列，须从公共祖先分叉成多段子轨迹联合更新（详见 [上下文重置与压缩下的多段子轨迹联合更新](#上下文重置与压缩下的多段子轨迹联合更新)）。
+
+### 异步 Agentic RL 端到端系统闭环（环境、验证与 10× 拐点）
+
+把推理、训练、沙箱与验收放进同一张生产数据流图里，四条独立流各自解耦：
+
+```text
+                       ┌─────── (1) 异步权重广播流 (RDMA / Checkpoint Engine, policy_version) ───────┐
+                       │                                                                            ▼
+┌─────────────────────────────────┐                                     ┌──────────────────────────────────────┐
+│  Learner 集群 (Compute-bound)   │                                     │  Rollout 推理池 (Memory-bound / PD)   │
+│  • 校验 staleness <= tau_max    │◄── (2) 有效轨迹流 ───────────────────│  • TITO 前缀树锁定 token_ids/mask    │
+│  • Truncated IS + DAPO 裁剪     │    (token_ids, behavior_logprob,    │  • Partial Rollout 可中断续跑        │
+│  • 动态采样凑满有效对比组        │     policy_version, reward)         │  • 跨 GPU 统一调度 + 投机解码        │
+└────────────────▲────────────────┘                                     └──────────────────┬───────────────────┘
+                 │                                                                         │ 工具调用 / 观察
+     (4) 质量与归因流                                                                      ▼
+  ┌──────────────┴────────────────┐                                     ┌──────────────────────────────────────┐
+  │ 树外防作弊 Verifier + 归因过滤 │◄── (3) 终态 Fork 评分分支 ──────────│  Sandbox 编排池 (AgentENV / CoW)     │
+  │ • 只读宿主/独立命名空间评测    │                                     │  • pause/resume 吃掉 95%+ 等待空转   │
+  │ • 设施故障(OOM/超时)屏蔽重采   │                                     │  • OverlayBD+ublk <100ms 扇出 G 分支 │
+  │ • 完整前缀树防重置洗白审计     │                                     │  • 本地 NVMe 热块缓存防镜像风暴       │
+  └───────────────────────────────┘                                     └──────────────────────────────────────┘
+```
+
+落实到生产落地，还有三条最容易踩坑的工程边界：
+
+1. **沙箱稀疏等待与 `<100ms` 组内分叉**：Agentic RL 中等待模型推理常占沙箱生命周期的 90%–98%，靠 [AgentENV 的 pause/resume 与 CoW 快照分叉](./AI-Agent-Engineering.md#agentenv-的快照分叉与资源复用) 可把 CPU/内存超卖比推到十倍量级，并从同一中间检查点毫秒级扇出 $G$ 条 GRPO 组内分支（共享依赖与预热进程，避免镜像拉取风暴）。
+2. **树外防作弊验证 + 设施故障与策略失败严格分离**：测试脚本与断言必须挂载在受测 Agent 不可读写的独立命名空间/宿主侧，或从终态 fork 出独立评分沙箱执行；同时通过运行日志严格区分「模型做错（有效负样本）」与「沙箱 OOM / 工具超时 / 验证器 Bug（设施故障）」，后者必须 mask 或重采，绝不能当作 `reward = 0` 污染梯度（详见 [从一次运行到可用的训练样本](#从一次运行到可用的训练样本) 与 [Reward hacking](#reward-hacking)）。
+3. **规模扩大 10× 时最先击穿的四个拐点**：
+   - **权重广播风暴**：千卡以上高频同步百 GB 级权重打爆 RDMA 带宽 → 改分层广播（节点内 NVLink/SHM + 跨机 RDMA 组播/树形分发）+ 控制更新频率，并配合分批滚动切权避免全池同时停顿。
+   - **动态采样组饥饿**：某批难题在 $G$ 次尝试里全错或有 1 条长尾死活跑不完，导致整个题组卡在凑批区 → 设置**组级超时与冗余过采（如每题发 $G+k$ 条取先完结的 $G$ 条，注意防范短轨迹选择偏差！）**，对长期全错题族动态降权或转入难例诊断而非无限补采。
+   - **沙箱镜像与块存储热点**：数万并发同时冷拉不同仓库镜像打爆 Registry 与对象存储出口 → 用 `OverlayBD / eStargz` 内容寻址懒加载 + 宿主机本地 NVMe 块缓存 + 同仓库任务亲和调度到已有热块节点。
+   - **陈旧度抖动引发训练失稳**：某次长尾集中爆发导致 Buffer 内大批量样本超过 $\tau_{\max}$ 触发剧烈吞吐波动 → 引入基于队列深度与平均 staleness 的闭环限流器（动态调节并发活跃轨迹数），并实时监控 `IS weight P99 / KL / 熵 / 有效组率` 四大健康指标触发自动降学习率或暂停更新。
+
+### 代表框架：veRL（HybridFlow）
 
 > https://arxiv.org/abs/2409.19256
 
-#### Intro
-
-* veRL(HybridFlow)是一个灵活、高效、工业级的RL(HF)训练框架,专为大型语言模型(LLM)而设计。veRL应用hybrid-
-  controller编程模型,兼具single-controller的编程灵活性与multi-controller的计算高效性。
-* 在提供灵活性的同时,veRL利用3D-HybridEngine能力,减少训练和生成阶段之间转换期间的通信开销,提供极致吞吐性能。
-* 支持Auto - Mapping算法来搜索每个node最佳Parallelism和Placement方式。将模型放置到不同的GPU组上,以实现高效的
-  资源利用和跨不同集群规模的可扩展性。
+- veRL（HybridFlow）是一个灵活、高效、工业级的 RL(HF) 训练框架，专为大型语言模型（LLM）而设计。veRL 应用 **hybrid-controller** 编程模型，兼具 **single-controller** 的编程灵活性（全局数据流编排简洁）与 **multi-controller** 的计算高效性（各角色内部 SPMD 分布式执行低开销）。
+- 在提供灵活性的同时，veRL 利用 **3D-HybridEngine** 能力，在训练（如 Megatron/FSDP 并行切分）和生成（如 vLLM/SGLang 并行切分）阶段转换期间高效重排权重分片、消除冗余内存拷贝与跨机通信开销，提供高吞吐性能。
+- 支持 **Auto-Mapping** 算法来搜索每个 node 最佳的 Parallelism 和 Placement 方式，将 Actor / Critic / Reference / Reward 等模型放置到合适的 GPU 组上，以实现高效的资源利用和跨不同集群规模的可扩展性。
+- **演进定位**：veRL 经典路径主打共卡/混合放置的高效同步与近同步执行；面向超长程多轮工具调用、环境等待远超推理耗时的 Agentic RL，通常需要在此基础上进一步解耦 Rollout/Learner 池并引入可中断 Partial Rollout、有界 staleness 与 TITO 前缀树（也是 AReaL 等全异步框架重点突破的方向）。
 
 
 

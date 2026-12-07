@@ -8,7 +8,7 @@
 
 | 主题 | 落点 |
 |---|---|
-| Agent loop / runtime / harness：主流 Agent-Loop 多模态调研、Dynamic Workflow、Loop Engineering Toolkit、Loom、DSH SuperAgent、Flowtrace、Humanize / OMH / KDA、GLM Infra Agent（dense feedback 基建优化闭环）、Waiting primitive、OpenAI Responses multi-agent、语音 Agent runtime、LoopX、Claude Tag / Agent Teams、oh-my-pi / omp² Harness Playbook、mini-SWE-agent、Codex 仓库 agentic engineering 实证、Context Management、降智复盘与模型身份巡检（ModelTrace Guard）、Agent Bucket 等 | 本文件 [Agent 应用技术架构、系统设计](#agent-应用技术架构系统设计) |
+| Agent loop / runtime / harness：主流 Agent-Loop 多模态调研、长程 Agent 执行网关参考架构（百万并发沙箱、无损恢复、前缀亲和路由与 10× 拐点）、Dynamic Workflow、Loop Engineering Toolkit、Loom、DSH SuperAgent、Flowtrace、Humanize / OMH / KDA、GLM Infra Agent（dense feedback 基建优化闭环）、Waiting primitive、OpenAI Responses multi-agent、语音 Agent runtime、LoopX、Claude Tag / Agent Teams、oh-my-pi / omp² Harness Playbook、mini-SWE-agent、Codex 仓库 agentic engineering 实证、Context Management、降智复盘与模型身份巡检（ModelTrace Guard）、Agent Bucket 等 | 本文件 [Agent 应用技术架构、系统设计](#agent-应用技术架构系统设计) |
 | Sandbox / 远程执行控制面：不可信模型渠道的执行边界、环境生命周期与预热、Blackhole 本地隔离与断流保护、unshare 嵌套、Crabbox、Arbor、ego lite、Tutti、WakeLoop | 本文件 [Agent Sandbox 与运行环境](#agent-sandbox-与运行环境) |
 | Codex Sub-agent 源码专项：能力与 prompt 生效、上下文 fork、InputQueue、结果路由、容量与恢复、跨独立任务通信 | [Codex-Subagent.md](./Codex-Subagent.md)（完整调研、源码片段与机制图） |
 | Multi-Agent 必要性与并发协议：能力差异、强单 Agent baseline、子 Agent 合并、Held Draft、版本校验、协议选型与冲突回放 | [必要性与证据边界](./AI-Applied-Algorithms.md#多-agent-的必要性先证明收益来源再选择协作协议)、[上下文边界与子 Agent 合并](#子-agent-的合并与保留上下文边界渐进加载与回归验收)、[长推理窗口与提交协议](#multi-agent-并发控制长推理窗口与提交协议) |
@@ -1262,6 +1262,155 @@ Novix 将专家的采用、否决、纠偏与评价标准（rubrics）接入持�
 与上节 [GLM Infra Agent](#glm-infra-agent把端到端指标拆成可归因的-dense-feedback-闭环) 对照：GLM 强调分层反馈帮助定位工程原因；Novix 强调专家判断影响探索方向。通用框架可记为 `目标与标准 → 候选 / 实验 → 任务评测 → 采用、否决或回退 → 版本化经验 → 下一轮`。验收应分别证明当前任务产物有效、反馈改变了后续行为、系统改进在独立任务上仍成立；三层证据不能互相替代。
 
 ### 长程运行时与控制面原语
+
+#### 长程 Agent 执行网关：百万并发沙箱、无损恢复与前缀亲和路由
+
+> 参考架构笔记（2026-12-06）。面向单任务持续数小时、高并发隔离执行、弱网断连与滚动发布常态化的长程 Agent 生产系统设计。相关底层原语见 [租约、Fencing 与幂等回执](./Distributed-Systems.md#租约fencing-与幂等回执)、[热前缀遇到满载实例时怎样改投](./Distributed-Systems.md#热前缀遇到满载实例时怎样改投)、[RadixAttention 前缀树](./LLM-MLSys.md#pagedattention-的块表与-radixattention-的前缀树) 与 [快照保留范围](./操作系统.md#快照保留哪些状态)。
+
+##### 1. 先算容量账：为什么“百万并发沙箱”本质是稀疏活跃调度
+
+设计百万并发长程 Agent 网关的第一个误区，是把“100 万并发会话/沙箱”当成“100 万个满载常驻 CPU 的容器”。长程 Agent 的真实时间分布极度稀疏：一个持续 4 小时的任务，90%–98% 的时间在等待 LLM 首字与生成、外部 API/CI 回执或人工审批，真正消耗沙箱 CPU 执行命令的时间往往不到 5%。因此架构前提是把**逻辑会话数**、**持久工作区数**与**热计算槽（Active Compute Slot）**彻底拆开。
+
+按量级估算核心资源边界（用于决定存储、网络与计算拓扑）：
+
+| 维度 | 100 万并发会话下的量级估算 | 直接决定的架构约束 |
+| --- | --- | --- |
+| **客户端长连接（SSE/WS）** | 单连接内核 Socket + TLS + 应用缓冲约 25–40 KB；100 万连接总内存约 25–40 GB，单台 64G 无状态网关可稳承 5–10 万连接 | 仅需 15–30 台无状态 Edge Gateway；网关禁止持有任务执行状态，滚动重启靠 Full Jitter 重连削峰 |
+| **高频事件写入（Token/状态流）** | 假设活跃占比 10%（10 万活跃会话）、每会话每秒产生 2–5 条事件帧，写吞吐即达 20–50 万条/秒 | **绝不能把流式 Token 与执行日志直接写进单库关系型数据库（PG）**；必须分流：控制面低频状态迁移走分区事务库，高频事件流走分区追加日志（Kafka/Pulsar/LSM Log）+ 热缓存 + 对象存储归档 |
+| **沙箱内存与计算槽** | 若 100 万个 2GB 沙箱全部常驻内存需 2 PB RAM（不可承受）；按 5% 瞬时活跃算，热计算槽仅约 5 万个（~100 TB RAM） | 必须实现 **Cold / Warm Pool / Active / Hibernated** 四态调度：等待 LLM 或人工审批超过阈值（如 30–60s）即触发内存/磁盘快照休眠，工作区留 CoW 块存储或对象存储，热计算槽按租户配额复用 |
+| **模型 Token 与 KV 成本** | 单长程会话 50–200 轮、每轮前缀 30K–100K tokens；Prefix Cache 命中率从 20% 提到 85% 可降 60%–80% 的 Prefill 成本与 TTFT | 必须同时约束**客户端前缀不变性**与**网关 KV-Aware 亲和路由**，单靠服务端负载均衡救不了被 Prompt 破坏的缓存 |
+
+##### 2. 四面正交架构：把连接、推理循环、副作用执行与事实存储彻底拆开
+
+```text
+User CLI / Web / Bot (SSE / WebSocket, 凭 seq_id 断线续传)
+        │  TLS / Auth / Tenant Quota / 入口限流
+        ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ 1. Edge Gateway（无状态接入与流式代理）                                    │
+│    • 维护客户端长连接、反代零缓冲透传、重连游标追平 + 实时流无缝切流         │
+│    • LLM Proxy：BYOK/Vault 凭据注入（绝不进沙箱）、KV-Aware 亲和路由       │
+└──────────────────┬───────────────────────────────────┬──────────────────┘
+                   │ 唤醒 / 投递用户输入                │ KV-Aware / Bounded-Load 路由
+                   ▼                                   ▼
+┌────────────────────────────────────┐   ┌────────────────────────────────┐
+│ 2. Orchestrator / Agent-Loop Pool  │   │ LLM Serving Fleet (MaaS / 自建) │
+│    （无状态、可随时 SIGKILL 的       │   │ Radix KV Cache / PD 分离池      │
+│     Leased Worker，仅持短期租约）   │   └────────────────────────────────┘
+└─────────┬─────────────────┬────────┘
+          │ 写事务/意图      │ 派发工具（commit / poll / cancel）
+          ▼                 ▼
+┌───────────────────┐   ┌─────────────────────────────────────────────────┐
+│ 3. Durable Fabric │   │ 4. Effect & Sandbox Plane（副作用代理 + 隔离执行） │
+│ • Authority Store │   │ • Stateful Tool Service：幂等去重、外部对账、凭据  │
+│   (分区 PG/KV：    │   │   边界（凭证只在执行代理侧注入，不暴露给沙箱）    │
+│   lease/epoch/    │   │ • Sandbox Scheduler：Warm Pool / 并发槽 / 休眠唤醒│
+│   semantic state/ │   │   ├── Cloud Sandbox（Firecracker/Kata + CoW 盘）  │
+│   effect intent)  │   │   └── Self-Hosted BYOC Worker（反向长连接 Pull）  │
+│ • Append-Only     │   └─────────────────────────────────────────────────┘
+│   Event Log       │
+│   (分区日志+冷归档)│
+└───────────────────┘
+```
+
+架构划界的三条硬规则：
+
+1. **写路径先后顺序（WAL 先行）**：Orchestrator 发出任何外部写动作或对外投递事件前，必须先在 `Authority Store` 的同一本地事务中完成「校验当前 `epoch` + 写入 `EffectIntent` / 状态迁移 + 插入 Outbox 记录」。绝不能先调外部 API 再补写数据库，否则进程在两者之间 OOM 会留下无账可查的幽灵副作用。
+2. **三类状态分权保存，用联合检查点关联而非塞进同一张表**：
+   - **Session Event State（不可变事实流）**：按 `(session_id, seq_id)` 严格单调递增的只追加事件日志，支撑前端重连、轨迹审计与可回放调试。
+   - **Semantic / Control State（结构化权威状态）**：目标、步骤、待批闸门、当前 `epoch` 租约、已确认证据引用、压缩基线版本号（`compaction_epoch`）与 `EffectIntent` 账本，保存于支持 CAS / 强一致事务的分区存储。
+   - **Sandbox / Workspace State（执行现场）**：文件系统增量层（CoW overlay / snapshot ID）、进程句柄、环境能力清单（`capability_manifest`）与挂载卷元数据。三者通过显式 `(session_id, state_rev, snapshot_id)` 关联，允许独立休眠、迁移或同点分叉。
+3. **凭据物理隔离**：用户的 BYOK API Key、GitHub Token、云厂商 AK/SK 与业务数据库密钥只能停留在 Edge Gateway（LLM Proxy）或可信的 Tool Service 代理层，按最小权限短时票据（STS）单次签发；不可信的沙箱容器内部禁止挂载宿主或租户长期凭据。
+
+##### 3. 故障恢复的三条正交不变量：`seq_id`、`epoch` 与 `op_id`
+
+长程系统里最常见的设计漏洞，是试图用同一个 ID 同时解决“前端漏消息”“旧 Worker 脑裂”和“外部接口重复扣费”。这三件事属于三个独立边界，必须使用三个正交编号：
+
+| 编号与维度 | 回答的唯一问题 | 写入与校验方 | 典型故障与严格恢复协议 |
+| --- | --- | --- | --- |
+| **`seq_id`**（客户端交付序） | 客户端已经看到了会话事件流的哪一帧？ | Event Log 单写者按会话单调分配；Edge Gateway 负责补发 | **断网 / 网关重启**：客户端按 Full Jitter 重连并携带 `Last-Event-ID: seq_id`。网关须先**建立新实时订阅并暂存到内存缓冲**，再从持久日志补发 `(after_seq, high_watermark]`，最后按 `seq_id` 去重切换至实时流——切忌“先读完历史再建订阅”，否则空窗期到达的新事件会永久丢失。 |
+| **`epoch`**（执行权世代 / Fencing Token） | 此刻谁拥有推进状态机与操作沙箱的合法写权？ | Control Plane 租约服务单调递增颁布；**Authority Store 与 Tool/Sandbox 下游端共同强校验** | **旧 Worker GC STW 暂停或网络分区后复活**：新 Worker 抢占租约拿到 `epoch=8`。旧 Worker 持 `epoch=7` 醒来试图提交结果或向沙箱发命令——不仅 Authority Store 用条件更新 `WHERE session_id=? AND epoch=7` 拒写，**Tool Service 与 Sandbox Daemon 也必须校验 `req.epoch >= last_seen_epoch`**，防止僵尸 Worker 绕过控制面污染工作区文件或触发额外外部调用。 |
+| **`op_id`**（业务操作幂等键） | 这次外部写动作是同一笔业务意图，还是新意图？ | Orchestrator 在调用前预先落账生成确定性 `(op_id, payload_hash)`；Tool Service 与外部 Provider 消费 | **请求已发但回执前崩溃**：禁止盲目生成新 `op_id` 重试。接管者回读 `EffectIntent` 进入四态对账状态机（见下）。 |
+
+**外部副作用的四态对账状态机（Effect Reconciliation）**：
+
+```text
+INTENT_RECORDED ──(派发前落账)──► DISPATCHED_UNKNOWN ──(查询/回调对账)──► COMMITTED（补记原回执）
+       │                                  │                                   │
+       └──(确认未发出)──► 重用原 op_id 派发  ├──(对账确认未生效)──► 重用原 op_id 重试
+                                          ├──(外部明确 4xx 终态失败)──► FAILED_TERMINAL
+                                          └──(外部既不支持幂等键也不可查)──► HOLD_FOR_AUDIT（绝不盲重试）
+```
+
+同时区分三类外部工具的语义边界：
+- **只读或天然幂等操作**（读文件、查询状态、`PUT` 覆盖对象）：超时后校验 `epoch` 仍有效即可安全重试。
+- **支持 `Idempotency-Key` 的外部写操作**（建 PR、扣额度、发消息）：Tool Service 必须同时校验 `payload_hash`（防止同键异参误复用），并维护本地状态表将「提交（`commit`）、轮询（`poll`）、取结果（`get`）、取消（`cancel`）」拆为异步长任务原语，避免长命令占死 HTTP/gRPC 连接。
+- **非幂等且无查询接口的外部写操作**（无去重键的第三方 Webhook、裸 Shell 外发写）：崩溃落入 `DISPATCHED_UNKNOWN` 时必须 fail-closed 停在人工或策略审计门控，禁止框架自动重放。
+
+##### 4. 沙箱百万级调度、多宿主接入与能力漂移感知
+
+1. **沙箱四态生命周期与并发槽隔离**：
+   - `Cold`（仅镜像元数据）→ `Warm Pool`（按高频镜像预热、未绑定租户数据的空白微虚机，毫秒级认领）→ `Active`（绑定租户工作区 CoW 盘与计算槽）→ `Hibernated`（空转超时后将脏页与工作区增量落盘/快照并释放计算槽）。
+   - **并发槽（Compute Slot）配额必须与活跃会话数解耦**：一个租户可以同时挂起 5,000 个等待人工/CI 的长程会话，但只占用 50 个活跃沙箱计算槽；唤醒时按优先级从租户槽池借用，超额则排队或抢占低优后台任务将其休眠。
+2. **托管沙箱（Cloud Sandbox）与企业自托管（Self-Hosted / BYOC）统一抽象**：
+   - Cloud Sandbox 由平台直接调度 Firecracker/Kata + 懒加载块设备（如 OverlayBD / FUSE / CoW snapshot）支撑极速分叉与休眠。
+   - Self-Hosted Sandbox 位于企业私网/VPC 内，网关不能反向直连；必须由企业侧 Worker 通过**出向长连接（gRPC / WebSocket Pull）**领取加密任务帧、上报心跳与增量输出，并通过隔离的 `ToolEnv SDK` 屏蔽底层宿主差异。
+3. **长程恢复的环境与能力漂移契约（Capability Negotiation）**：
+   - 任务跨数小时从休眠唤醒或迁移到新沙箱后，宿主可能已升级依赖、吊销某个 MCP 工具权限或更换网络出口。
+   - 恢复前由 Sandbox Daemon 上报结构化 `env_fingerprint` 与 `capability_manifest`（工具集版本、可用网络域、工作区 `git/fs digest`）；一旦与挂起前不一致，控制面将其作为显式 `environment_changed` 事件写入会话流并通知模型，避免模型沿用过期的环境假设盲目报错。
+
+##### 5. Prefix Cache 端到端契约与 KV-Aware 路由
+
+高 Prefix Cache 命中率不是网关单方面加一层一致性哈希就能得到的，而是**协议层 + 路由层 + 推理引擎层**的三方协同：
+
+1. **上游上下文构造的三条稳定性铁律**：
+   - **不可变前缀头**：System Prompt、安全策略与 Tool Schema 必须按稳定字典序序列化并冻结在头部；动态信息（当前时间戳、随机 trace ID、临时余额、动态检索记忆）一律放到尾部最新消息块，禁止插入头部导致整段 KV 失效。
+   - **历史只追加（Append-Only Delta）**：工作集变更、工具输出与状态回执只做尾部追加，禁止原地修改或重排历史消息。
+   - **显式压缩纪元（`Compaction Epoch`）**：仅在上下文触及窗口水位阈值时做一次原子摘要换基线，避免每轮滑动窗口微调把 Radix Tree 前缀打成碎片。
+2. **路由层的 KV-Aware 有界负载一致性哈希（Bounded-Load Consistent Hashing）**：
+   - 以 `(tenant_id, model_id, prefix_key)`（通常为稳定前缀哈希或 `session_id`）映射到一致性哈希环，保证同一会话多轮推理亲和到持有热 Radix KV 块的推理实例或共享 KV 池（如 PD 分离架构中的分布式 DRAM/SSD KV Pool）。
+   - 单纯按“连接数”算容量会严重失真（一个 100K Prefill 请求与一个 2K Decode 请求的资源消耗差 50 倍）；节点负载指标 $L_i$ 应综合 **in-flight tokens / KV block 占用率 / 排队等待时间**，容量上界设为：
+     $$L_{\max} = \lceil c \cdot \bar{L} \rceil \quad (c \in [1.15,\, 1.35])$$
+   - 当首选节点超过 $L_{\max}$ 或处于熔断/驱逐告警状态时，顺时针溢出到次选节点（或优先路由至同机架共享 KV 池节点），在「高前缀命中率」与「防止热点会话打爆单机排队尾延迟」之间取得有界权衡。
+
+##### SSE 流式交付与网关滚动重启
+
+假设浏览器正在看 Agent 跑测试，最后确认处理到事件 41。Worker 把后续进展写入持久日志，网关 A 订阅日志，通过反向代理 Nginx 把事件逐条发给浏览器。后台任务可以比这条 HTTP 连接活得更久；换网关时，浏览器只需要续订同一条任务流。
+
+**正常运行时，为什么页面会突然跳出好几条进度？** SSE 用一个持续打开的 HTTP 响应发送多个事件，每个事件用空行收尾。若网关已产生事件 42、43、44，但中间一跳一直攒着响应字节，浏览器就可能等上一段时间才同时显示三条。网关应在完整事件后及时 flush；Nginx 可在 SSE 路径的 `location` 配置 `proxy_buffering off;`，也可由上游在该响应中发送 HTTP 头 `X-Accel-Buffering: no`（前提是 Nginx 接受此头）。多层 Ingress、负载均衡器或 CDN 各有自己的转发行为，应逐跳检查。验证时让测试端每秒发一条带序号的事件，用 `curl -N` 分别走直连和公网入口，对照到达间隔。[Nginx 响应缓冲](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering) · [SSE 的事件分帧](./Computer-Networking-Lecture-CS144-Stanford.md#sse-的协议语义)
+
+**网关 A 要重启时，存量连接如何接到 B？** 假设 B 已就绪，A 有 30 秒终止宽限期。下面的时间用于说明操作顺序。
+
+| 时刻 | 网关与客户端的动作 |
+| --- | --- |
+| 第 0 秒，开始摘流（drain） | 将 A 从新订阅的可用后端中摘除，入口把新订阅送到 B。摘流规则传播需要时间，A 同时停止接纳新订阅，并继续服务原有连接。 |
+| 宽限期内，仍有连接 | A 可在第 20 秒给剩余订阅发送应用自定义的 `reconnect_hint`，附退避窗口，及时 flush，为通知留出送达时间。原连接继续绑定 A，迁移需要客户端重新建立订阅。 |
+| 宽限期结束，A 退出 | 慢客户端可能没收到提示，进程也可能提前崩溃。客户端走断线重连路径，向同一入口订阅原任务。若最后确认的是 41，B 从持久日志补 42 起的事件，再接上实时流。重复到达的事件按会话和序号去重。 |
+
+提示是尽力送达的控制消息，应在**终止期限之前**发出，不推进业务事件的确认游标。后台任务的寿命由执行器管理，订阅迁移无需重跑测试。[Kubernetes 的 Pod 终止流程](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination) · [断点重放与实时流衔接](./Software-Engineering.md#从断点重放并接回实时流)
+
+**为什么还要抖动？** 假设一万个客户端同时断线，都固定等 4 秒再连，第 4 秒仍会同时冲向 B。客户端自行管理重试时，可以用 Full Jitter：连续失败使等待窗口指数增大，每个客户端每次都在窗口内独立抽一个等待时间。第 $n$ 次重试从 $n=0$ 开始：
+
+$$
+W_n=\min(\mathrm{cap},\mathrm{base}\cdot 2^n),\qquad D_n\sim\mathrm{Uniform}(0,W_n).
+$$
+
+例如 base 为 500 ms、cap 为 8 秒，第 4 次尝试重连时窗口为 4 秒。若这一万个客户端都在该窗口尝试一次，平均约每秒 2,500 次，实际峰值仍会波动。退避决定**何时连**，业务游标决定**从哪条接着读**。[AWS 的 Full Jitter 分析](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/)
+
+浏览器原生 `EventSource` 在可重试断线后会自动重连，识别 SSE 的 `retry:`（毫秒）和 `id:`，同一实例重连时可带回 `Last-Event-ID`。`reconnect_hint` 只是自定义事件名，客户端要注册监听并处理，才能按约定错峰迁移。若应用接管重连，就关闭旧订阅、保存游标，用约定的 `after_seq` 建立新订阅，避免自动重连和手写定时器同时开流。[WHATWG EventSource 规范](https://html.spec.whatwg.org/multipage/server-sent-events.html#the-eventsource-interface)
+
+##### 6. 分级背压与 10× 扩展最先击穿的四个拐点
+
+**四级背压防线**：① 入口连接速率与重连风暴保护（Full Jitter + 令牌桶）；② 租户级资源隔离（并发计算槽 + RPM/TPM 双维度令牌桶）；③ 优先级队列与主动降载（前台交互请求最高优，下游推理或沙箱池超水位时优先对后台自主巡检返回 `429 + Retry-After` 或触发低优沙箱强制休眠）；④ 下游 LLM 与外部工具三态熔断 + 基于延迟梯度的自适应并发控制（Little's Law $L = \lambda W$），防止慢依赖拖垮全网关协程与内存。
+
+**流量或并发再涨 10×（千万会话 / 百万活跃）时，最先击穿的四处瓶颈与演进路径**：
+
+| 最先击穿的层 | 失效表象 | 根因与演进解法 |
+| --- | --- | --- |
+| **1. 单库关系型控制面（PG）** | 连接池打满、WAL 写放大、热表 VACUUM 追不上导致提交 P99 飙升 | 按 `session_id` 哈希水平分片（Sharded PG / TiDB / Spanner）；将高频事件流与低频控制状态彻底物理拆库，热事件进分区 Log、完结会话压缩归档至对象存储 |
+| **2. 租约与沙箱心跳风暴** | 百万并发下每 5s 一次心跳 = 20 万次/秒写库，控制面 CPU 全花在续租上 | 活跃会话才维持租约心跳，挂起/等待态交由事件总线唤醒（零心跳）；活跃心跳由节点级 Agent 批量聚合上报（Node-level lease multiplexing），而非单沙箱直打控制面 |
+| **3. 沙箱冷启动与镜像/网络池枯竭** | 突发流量下同时拉镜像打爆 Registry 带宽、VPC ENI/IP 耗尽 | 镜像采用内容寻址只读块设备懒加载（eStargz / OverlayBD）+ 宿主机本地 NVMe 缓存；沙箱网络走独立 Overlay / IPv6 或 NAT 出口池复用，不直接消耗云 VPC 有限私有 IP |
+| **4. 全局一致路由表震荡** | 推理节点扩缩容或单机抖动触发全网网关同时改投，Prefix Cache 命中率断崖下跌 | 健康探测引入迟滞窗口（Hysteresis）防抖；引入两层亲和（机架/AZ 级共享 KV 池 + 实例级有界负载哈希），使单机故障只影响局部环段且仍可从共享 KV 池零重算热恢复 |
 
 #### 常驻 Agent：短 run、审批续接与消息重试
 
