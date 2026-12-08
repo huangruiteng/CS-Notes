@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 550" width="860" height="550" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+    </marker>
+  </defs>
+
+  <!-- Clean white background -->
+  <rect x="0" y="0" width="860" height="550" fill="#ffffff" rx="8"/>
+
+  <!-- Main Title -->
+  <text x="20" y="28" font-size="16" font-weight="700" fill="#0f172a">4GB RAM 处理 1TB 日志：两遍哈希分桶的并行分流（Pass 1）与串行计数（Pass 2）</text>
+
+  <!-- ==================== PASS 1 PANEL ==================== -->
+  <rect x="14" y="42" width="812" height="232" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="28" y="63" font-size="13" font-weight="700" fill="#1d4ed8">Pass 1 · 同时开着 2048 个 512KB 小写缓冲往磁盘分流（绝非同时建 2048 个完整 HashMap）</text>
+
+  <!-- Pass 1 4GB RAM Bar -->
+  <rect x="28" y="72" width="196" height="20" fill="#94a3b8" rx="3"/>
+  <text x="126" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#ffffff">OS / 运行时 ~1GB</text>
+  <rect x="226" y="72" width="196" height="20" fill="#0d9488" rx="3"/>
+  <text x="324" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#ffffff">Local Combiner ~1GB</text>
+  <rect x="424" y="72" width="196" height="20" fill="#2563eb" rx="3"/>
+  <text x="522" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#ffffff">2048 × 512KB 写缓冲 ~1GB</text>
+  <rect x="622" y="72" width="190" height="20" fill="#e2e8f0" rx="3"/>
+  <text x="717" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">安全余量 ~1GB</text>
+
+  <!-- 1TB Log -->
+  <rect x="28" y="138" width="116" height="84" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+  <text x="86" y="165" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">1TB 原始日志</text>
+  <text x="86" y="186" text-anchor="middle" font-size="11.5" fill="#475569">顺序流式读取</text>
+  <text x="86" y="204" text-anchor="middle" font-size="11.5" fill="#64748b">(不一次性加载)</text>
+
+  <line x1="144" y1="180" x2="174" y2="180" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-gray)"/>
+
+  <!-- Local Combiner -->
+  <rect x="178" y="114" width="174" height="132" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.8"/>
+  <text x="265" y="138" text-anchor="middle" font-size="13" font-weight="700" fill="#0f766e">内存 Local Combiner</text>
+  <text x="265" y="159" text-anchor="middle" font-size="11.5" fill="#334155">攒满 ~1GB 先局部汇总</text>
+  <text x="265" y="179" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0d9488">(key, partial_cnt)</text>
+  <text x="265" y="200" text-anchor="middle" font-size="11.5" fill="#475569">按 hash1(key) % 2048</text>
+  <text x="265" y="219" text-anchor="middle" font-size="11.5" fill="#475569">压掉单 Key 200GB 热重复</text>
+  <text x="265" y="236" text-anchor="middle" font-size="11" fill="#64748b">分发完清空复用</text>
+
+  <!-- Fanout arrows -->
+  <path d="M 352 162 C 378 162, 380 138, 404 138" fill="none" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <line x1="352" y1="180" x2="404" y2="180" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <path d="M 352 198 C 378 198, 380 236, 404 236" fill="none" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- 2048 Write Buffers -->
+  <rect x="408" y="102" width="186" height="160" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <text x="501" y="119" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d4ed8">内存同时挂 2048 个写缓冲</text>
+  <rect x="420" y="126" width="162" height="26" rx="4" fill="#ffffff" stroke="#3b82f6"/>
+  <text x="501" y="143" text-anchor="middle" font-size="11.5" fill="#1e293b">buf[0] · 512KB</text>
+  <rect x="420" y="164" width="162" height="26" rx="4" fill="#ffffff" stroke="#3b82f6"/>
+  <text x="501" y="181" text-anchor="middle" font-size="11.5" fill="#1e293b">buf[1] · 512KB</text>
+  <text x="501" y="209" text-anchor="middle" font-size="11.5" fill="#64748b">⋮ （需调高 ulimit -n）</text>
+  <rect x="420" y="222" width="162" height="26" rx="4" fill="#ffffff" stroke="#3b82f6"/>
+  <text x="501" y="239" text-anchor="middle" font-size="11.5" fill="#1e293b">buf[2047] · 512KB</text>
+
+  <!-- Flush arrows -->
+  <line x1="582" y1="139" x2="638" y2="139" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="582" y1="177" x2="638" y2="177" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="582" y1="235" x2="638" y2="235" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <text x="610" y="205" text-anchor="middle" font-size="11" fill="#475569">满即</text>
+  <text x="610" y="219" text-anchor="middle" font-size="11" fill="#475569">刷盘</text>
+
+  <!-- Disk Partition Files -->
+  <rect x="642" y="102" width="170" height="160" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+  <text x="727" y="119" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">磁盘 2048 个分区文件</text>
+  <rect x="654" y="126" width="146" height="26" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="727" y="143" text-anchor="middle" font-size="11.5" fill="#1e293b">part_0 (~500MB)</text>
+  <rect x="654" y="164" width="146" height="26" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="727" y="181" text-anchor="middle" font-size="11.5" fill="#1e293b">part_1 (~500MB)</text>
+  <text x="727" y="209" text-anchor="middle" font-size="11.5" fill="#0f766e" font-weight="600">⋮ 同 Key 必同桶</text>
+  <rect x="654" y="222" width="146" height="26" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="727" y="239" text-anchor="middle" font-size="11.5" fill="#1e293b">part_2047</text>
+
+  <!-- ==================== PASS 2 PANEL ==================== -->
+  <rect x="14" y="286" width="812" height="250" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.2"/>
+  <text x="28" y="307" font-size="13" font-weight="700" fill="#b45309">Pass 2 · 严格串行逐桶计数（各桶零交集，内存里每次只活 1 个桶，算完立刻释放）</text>
+
+  <!-- Pass 2 4GB RAM Bar -->
+  <rect x="28" y="316" width="196" height="20" fill="#94a3b8" rx="3"/>
+  <text x="126" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="#ffffff">OS / 运行时 ~1GB</text>
+  <rect x="226" y="316" width="320" height="20" fill="#d97706" rx="3"/>
+  <text x="386" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="#ffffff">当前单桶完整 HashMap (~1.5–2.0GB)</text>
+  <rect x="548" y="316" width="44" height="20" fill="#7c3aed" rx="3"/>
+  <text x="570" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="#ffffff">堆</text>
+  <rect x="594" y="316" width="218" height="20" fill="#e2e8f0" rx="3"/>
+  <text x="703" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">空闲安全余量 ~1.0–1.5GB</text>
+
+  <!-- Disk Buckets Queue -->
+  <rect x="28" y="348" width="184" height="150" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+  <text x="120" y="366" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">磁盘分区（for i in 0..2047）</text>
+  <rect x="40" y="374" width="160" height="24" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="120" y="390" text-anchor="middle" font-size="11" fill="#94a3b8">part_0 ✓ 已算完释放</text>
+  <rect x="40" y="406" width="160" height="30" rx="5" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+  <text x="120" y="425" text-anchor="middle" font-size="12" font-weight="700" fill="#b45309">▶ part_i（正在处理）</text>
+  <rect x="40" y="444" width="160" height="24" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="120" y="460" text-anchor="middle" font-size="11" fill="#475569">part_{i+1} 排队等待</text>
+  <text x="120" y="488" text-anchor="middle" font-size="11" fill="#64748b">⋮ 直到 part_2047</text>
+
+  <!-- Arrow part_i -> Single HashMap -->
+  <line x1="212" y1="421" x2="262" y2="421" stroke="#d97706" stroke-width="2" marker-end="url(#arr-amber)"/>
+  <text x="237" y="411" text-anchor="middle" font-size="11" font-weight="600" fill="#b45309">流式读</text>
+
+  <!-- Single Bucket HashMap -->
+  <rect x="266" y="356" width="228" height="126" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+  <text x="380" y="380" text-anchor="middle" font-size="13" font-weight="700" fill="#b45309">单桶精确 HashMap</text>
+  <text x="380" y="401" text-anchor="middle" font-size="11.5" fill="#334155">dict[key] += partial_cnt</text>
+  <text x="380" y="421" text-anchor="middle" font-size="11.5" font-weight="600" fill="#d97706">独享 ~1.5–2.5GB 内存</text>
+  <text x="380" y="442" text-anchor="middle" font-size="11.5" fill="#475569">算完立刻 del dict 释放！</text>
+  <text x="380" y="462" text-anchor="middle" font-size="11" fill="#64748b">（单桶唯一 Key 溢出才换 salt2 递归切）</text>
+
+  <!-- Arrow HashMap -> Min-Heap -->
+  <line x1="494" y1="421" x2="544" y2="421" stroke="#7c3aed" stroke-width="2" marker-end="url(#arr-purple)"/>
+  <text x="519" y="411" text-anchor="middle" font-size="11" font-weight="600" fill="#6d28d9">灌入</text>
+
+  <!-- Global Min-Heap -->
+  <rect x="548" y="356" width="264" height="126" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="680" y="380" text-anchor="middle" font-size="13" font-weight="700" fill="#6d28d9">全局最小堆 Min-Heap (容量 K)</text>
+  <text x="680" y="401" text-anchor="middle" font-size="11.5" fill="#334155">K ≤ 10⁶ 仅占 KB ~ 百 MB（常驻）</text>
+  <text x="680" y="421" text-anchor="middle" font-size="11.5" font-weight="600" fill="#7c3aed">if cnt &gt; heap[0]: heapreplace</text>
+  <text x="680" y="442" text-anchor="middle" font-size="11.5" fill="#475569">2048 桶跑完 → 堆内即精确 Top-K</text>
+  <text x="680" y="462" text-anchor="middle" font-size="10.5" fill="#64748b">（超大 K 改按频次落盘 + M 路归并）</text>
+
+  <!-- Loopback arrow -->
+  <path d="M 380 482 L 380 520 L 120 520 L 120 502" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-amber)"/>
+  <text x="255" y="513" text-anchor="middle" font-size="11" font-weight="600" fill="#b45309">释放单桶内存，串行进入下一桶 i+1</text>
+</svg>
