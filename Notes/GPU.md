@@ -934,15 +934,25 @@ RTX 3090, has 82 SMs.
 #### 硬件降频
 
 * 聊一聊英伟达GPU的降频问题 https://zhuanlan.zhihu.com/p/13866293937
+* **排查命令与核心判据**：执行 `nvidia-smi -q -d PERFORMANCE,POWER,TEMPERATURE` 或 `nvidia-smi --query-gpu=index,clocks.sm,temperature.gpu,power.draw,clocks_throttle_reasons.active --format=csv`，重点核对 `Clocks Event Reasons`：
+  * `HW Thermal Slowdown` / `SW Thermal Slowdown`：机房散热、液冷漏液或风道堵塞触发温控降频，SM 频率腰斩会直接把该卡变成整个千卡集群的 Straggler；
+  * `HW Power Brake Slowdown` / `SW Power Cap`：机柜供电上限或 PSU 异常触发强制压功耗降频。
 
 #### 故障率 0.5% 以上
 
 * https://www.pugetsystems.com/labs/articles/puget-systems-most-reliable-hardware-of-2024
+* 在千卡/万卡级同步训练中，任何 1 张卡的硬故障或亚健康都会拖垮整组作业（详见下方 [千卡集群 Step Time 毛刺与 NCCL Watchdog 超时排障决策树](#千卡集群-step-time-毛刺与-nccl-watchdog-超时排障决策树)）。
+* **高频关键 Xid 错误码速查**（`dmesg -T | grep -i NVRM` 或 DCGM）：
+  * `Xid 48`：Double-Bit ECC Error（不可纠正显存位翻转，通常直接中断当前 CUDA 上下文）；
+  * `Xid 63 / 64`：Row Remapping 触发/失败（显存坏行重映射耗尽时必须下线换卡）；
+  * `Xid 79`：GPU has fallen off the bus（PCIe/供电/主板硬件级掉卡，须整机隔离检修）；
+  * `Xid 94 / 95`：Contained / Uncontained ECC Error（前者隔离受影响进程，后者波及全局必须重置 GPU）。
 
 ##### CUDA_ERROR_ECC_UNCORRECTABLE
 
-* nvidia-smi -q -d ECC
-* ECC (Error-Correcting Code) 是一种内存技术，常见于服务器和数据中心级的高端 GPU。它能够自动检测并 纠正 内存中发生的轻微数据错误（比如由宇宙射线或电磁干扰导致的比特翻转）。
+* `nvidia-smi -q -d ECC`（以及 `-d REMAPPED_ROWS` 检查坏行重映射余量）
+* ECC (Error-Correcting Code) 是一种内存技术，常见于服务器和数据中心级的高端 GPU。它能够自动检测并纠正内存中发生的轻微数据错误（比如由宇宙射线或电磁干扰导致的比特翻转）。
+* **工程区分 SBE 与 DBE**：单比特错误（SBE，Single-Bit Error）虽可被硬件自动纠正，不会立刻让进程崩溃，但**SBE 突发激增会引入反复纠错重读延迟，把单卡变成隐蔽的“亚健康慢卡”**，往往也是后续爆发双比特不可纠正错误（DBE，`CUDA_ERROR_ECC_UNCORRECTABLE` / `Xid 48`）的前兆，巡检发现单卡 SBE 持续飙升时应提前 Cordon 摘除。
 
 
 ### 新硬件架构
@@ -2011,6 +2021,60 @@ https://research.colfax-intl.com/cutlass-tutorial-wgmma-hopper/
   * the use of [SHArP](https://network.nvidia.com/pdf/solutions/hpc/paperieee_copyright.pdf) in infiniband switches produces [indeterministic garbage](https://github.com/NVIDIA/nccl/issues/1497) under a scope I am ill-equipped to elaborate on.
 
 * Also, none of this paragraph applies for any serious frontier lab, because all of them use more efficient collective communications libraries, e.g. [HFReduce](https://arxiv.org/pdf/2408.14158#page=6), [MSCCL++](https://github.com/microsoft/mscclpp), [NCCLX](https://www.reddit.com/r/MachineLearning/comments/1eb4xn4/p_ncclx_mentioned_in_llama3_paper/), etc. So, you know, I am just making unprincipled simplifications here, don’t read too hard into the assumptions or you’ll crack them like eggshells.
+
+#### 千卡集群 Step Time 毛刺与 NCCL Watchdog 超时排障决策树
+
+在千卡/万卡同步分布式训练（3D/5D 并行）中，线上最常触发的两类告警是 **Step Time 偶发翻倍毛刺** 与 **`NCCL Watchdog timeout`（集合通信超时）**。排障的第一条铁律是打破直觉误区：**90% 表面表现为“NCCL AllReduce / All-to-All 卡死或变慢”的事故，根因根本不是网络坏了，而是某 1 张慢卡（Straggler）还没算完前向/反向或数据加载，导致其余 1023 张快卡全部堵在集合通信屏障里空等它。**
+
+##### 1. 第一步：先分界——找「最晚进入 NCCL 集合点」的 Rank
+
+不要上来就盲猜网卡或重启作业。先用每 Rank 轻量打点（`data_load_ms`、`fwd_bwd_kernel_ms`、`nccl_wait_ms`）配合 **PyTorch Flight Recorder**（开启 `TORCH_NCCL_TRACE_BUFFER_SIZE`，超时自动 dump 各 Rank 环形通信记录，含每条 collective 的入队/启动/完成时间戳与序列号）做因果定界：
+
+```text
+Step Time 偶发翻倍 / NCCL Watchdog 超时
+  │
+  ▼  对比全集群各 Rank 进入同一条 Collective (seq_id) 的启动时间戳
+  ├──► [分支 A] 少数 1~N 个 Rank 明显最晚进入，其余 1000+ Rank 早在屏障里空等
+  │       └─► 真因是「单点慢卡 / Straggler」，不是网络坏了！查该 Rank 的分阶段耗时：
+  │             ├─ data_load_ms 飙升 ──► A1 数据供给饥饿（存储热点 / 单 Worker 解码卡顿）
+  │             ├─ fwd_bwd_kernel_ms 飙升（GPU 利用率高但慢）──► A2 GPU 硬件降频 / ECC 重传 / NVLink 降级
+  │             └─ GPU 出现锯齿空洞（Kernel Launch 断流）──► A3 宿主机 CPU 抢占 / fork CoW / NUMA 错配
+  │
+  └──► [分支 B] 全体 Rank 几乎同时进入 Collective，却集体卡住或吞吐暴跌
+          └─► 真因才是「集合通信 / RDMA 网络层故障」：
+                ├─ 查交换机与网卡计数器：RoCE ECN 水位、PFC Pause 帧风暴 / 死锁、光模块误码重传
+                ├─ 查通信拓扑冲突：ECMP 哈希大象流碰撞、跨机误跑 TP、MoE EP 专家路由严重倾斜
+                └─ 二分法跑 nccl-tests (all_reduce_perf)，log2(N) 轮（128 机仅 7 轮）隔离坏卡/坏链路/坏 ToR
+```
+
+##### 2. 症状—命令—根因精准对照表
+
+| 分支 | 典型现象与信号 | 一线定位命令 / 证据 | 物理根因与处置 |
+| --- | --- | --- | --- |
+| **A1. 数据供给饥饿** | 慢 Rank 的 `data_load_ms` 飙升，GPU 利用率跌至 0% | Profiler 查看 DataLoader 线程阻塞栈、存储客户端 P99 读延迟 | 远端分布式存储单分片热点、对象存储限流、或特定超长样本在 CPU 侧分词/解码耗时过长；改异步预取（Prefetch）+ 长度分桶（Length Bucketing）+ 本地 NVMe 缓存。 |
+| **A2. GPU 硬件降频 / 亚健康** | 慢 Rank 的 `fwd_bwd_kernel_ms` 稳定或周期性拉长 1.5–2×，SM 频率低于同批卡 | `nvidia-smi -q -d PERFORMANCE,POWER,TEMPERATURE,ECC`；`dmesg \| grep NVRM` 查 Xid；`nvidia-smi nvlink -e` | 散热/液冷故障触发 **Thermal Throttling**、供电触发 **Power Brake**、**ECC SBE 激增**引入纠错重读、或单条 NVLink lane 降速；立即 Cordon 下线换卡，不靠重试硬扛。 |
+| **A3. 宿主机 CPU 抖动 / `fork` CoW** | GPU Kernel 本身执行不慢，但 Trace 里两个 Kernel 之间出现几十至数百毫秒空白间隙（Host Launch 断流） | `mpstat -P ALL 1`、`pidstat -w`、`perf sched`、查 `/proc/<pid>/status` 中 minor page fault 激增 | 宿主机后台 cron（日志压缩、监控采集、容器巡检）抢占训练主核；或 Python 几十 GB 进程执行 `fork()` 触发海量 [CoW 缺页风暴](./操作系统.md#进程与内存写时复制)（`PyObject` 引用计数写脏页）；隔离 CPU 亲和（`taskset`/NUMA 绑定）、禁用热路径裸 `fork`（改 `spawn` / 轻量 sidecar）。 |
+| **B1. RoCEv2 ECN 失调与 PFC 死锁风暴** | 全集群同入 NCCL 后集体卡死，吞吐骤降至 0，交换机端口队列打满 | 交换机/网卡查 `rx_pause / tx_pause`（PFC 暂停帧计数）、`ecn_marked`、`cnp_sent/handled` | 无损以太网 RoCEv2 依赖 **ECN 提前打标 → 接收端回发 CNP → 发送端 DCQCN 降速**；若 ECN 阈值配太高，来不及降速就触及队列高水位，触发 **PFC（Priority Flow Control）逐跳反压**，环形拓扑或坏网卡不停发 Pause 帧会引发全网 **PFC 死锁/头阻塞扩散**。调低 ECN 水位让 DCQCN 早于 PFC 介入，并开启交换机 PFC Watchdog 自动熔断异常端口。 |
+| **B2. 光模块 / 网卡静默误码重传** | 并非完全卡死，而是跨机 AllReduce 带宽从 350+ Gbps 周期性跌到几十 Gbps | `ethtool -S <nic>` / `perfquery` 查 `port_rcv_errors`、`symbol_error`、`out_of_sequence`、`packet_seq_err` | 光模块脏污/衰减导致极低比例丢包，RDMA 硬件触发 Go-Back-N 重传惩罚把该链路带宽拉穿，进而经 Ring/Tree 同步拖慢全部 1024 卡；用 **二分法 `nccl-tests (all_reduce_perf)`**（每次把节点对半拆组跑压测，128 节点只需 7 次即可锁死单机或单 ToR 交换机）定位替换光模块/网卡。 |
+| **B3. 路由碰撞与算法层伪通信慢** | 硬件计数均干净，但特定步数 All-to-All / AllReduce 耗时翻倍 | 检查交换机端口利用率偏差、MoE 路由统计（每专家 token 数分布） | Fat-Tree 下多条大象流因 **ECMP 静态五元组哈希冲突**撞在同一上行链路（开自适应路由 AR / 逐包喷射 / 错开 QP）；或 MoE 热门专家路由严重倾斜导致某卡 EP 计算与 All-to-All 排队暴涨。 |
+
+##### 3. 容错自愈闭环：从“单次排障”升级为“常态化免疫”
+
+千卡/万卡集群下，即便单卡故障率仅 0.5%–1%，整群平均无故障时间（MTBF）也已缩短到**小时级**，必须把排障经验沉淀成自动容错闭环：
+
+1. **两阶段异步 Checkpoint（解耦训练主循环与慢盘 I/O）**：
+   - 同步写盘（几百 GB–数 TB 参数与优化器状态直写远端对象存储）每次会让 1024 卡停顿数分钟，极大拉低有效训练时间（ETTR）。
+   - **标准两阶段解耦**（参考 [ByteCheckpoint](./LLM-MLSys.md#bytecheckpoint) 与 Fire-Flyer Checkpoint Manager）：
+     - **Stage 1（极速内存快照，阻塞仅亚秒–数秒）**：GPU 显存状态经 PCIe DMA 拷贝至宿主机预分配的 **Pinned DRAM**（锁页内存避免 OS 换出与额外拷贝），完成后立即释放 GPU 恢复下一步训练；
+     - **Stage 2（后台异步持久化，零阻塞）**：独立后台进程/线程将 Pinned DRAM 中的分片异步序列化并刷写至分布式高速文件系统（如 3FS / Lustre / 对象存储），仅在下一轮快照覆盖前确保上轮刷盘完成。
+   - **最优落盘周期权衡（Young–Daly 近似）**：设单次落盘有效阻塞开销为 $\delta$、集群平均故障间隔为 $\text{MTBF}$，使重算浪费与落盘开销之和最小的理论最优间隔约为：
+     $$T_{\text{ckpt}}^* \approx \sqrt{2 \cdot \delta \cdot \text{MTBF}}$$
+     两阶段异步把 $\delta$ 从分钟级压到秒级，从而可以把落盘周期缩短至 5–15 分钟，故障回退损失几乎归零。
+2. **全生命周期健康探针 + 弹性自动摘除与热备替补**：
+   - **训前拦截**：作业拉起前跑 30 秒轻量 `nccl-tests`（机内 NVLink + 机间 RDMA AllReduce/All-to-All）+ DCGM 快速体检，提前剔除刚上线的静默亚健康卡；
+   - **训中自愈（结合 [K8s 节点隔离三件套：Cordon / Taint / Drain](./云原生-ToB.md#节点隔离与调度治理cordontaint--toleration-与-drain)）**：监控侧持续采集 Xid、ECC SBE 速率、温度/降频、PFC Pause 与每 Rank 进入时间离群度。一旦触发 Watchdog 或连续多步判定某节点为真 Straggler，控制器自动执行 **`Cordon` + 打带故障原因的 `Taint`**（如 `gpu-fault=xid48:NoSchedule` 或 `NoExecute`，挡住普通训练作业防“黑洞节点”，同时放行带 `Toleration` 的硬件诊断 DaemonSet 上机复检）→ **`Drain`** 优雅驱逐旧训练 Pod → 从热备节点池（Spare Pool）拉起替补并由调度器（如 TorchElastic / 平台编排器）从最近一份异步 Checkpoint 无缝重拉，换卡复检通过后再 `Uncordon / Untaint` 归池。
+3. **10× 万卡规模的扩展拐点**：
+   - 万卡级并发下，单靠“坏 1 张卡 → 全群冷重启 + 远端拉取 TB 级权重”的恢复窗口会吞噬大量有效训练时间；需要进一步演进到 **热备节点预热 + 内存级 P2P 检查点极速恢复（In-Memory Checkpoint Recovery，从同 DP 组健康副本经 RDMA 直接拷贝权重给新替补卡，免走慢盘）**、容忍短时局部掉卡的弹性子集群/动态拓扑重组（配合 ByteCheckpoint 自动 Resharding），以及网络侧硬件级自适应路由（AR）与交换机 PFC Watchdog。
 
 ### GPU优化
 

@@ -256,7 +256,8 @@ function merge-pairs(list: List[PairingTree[Elem]]) -> PairingHeap[Elem]
 
 https://en.wikipedia.org/wiki/Bloom_filter
 
-
+- **核心语义**：只回答「一定不在集合里（0 假阴性）」或「可能在集合里（可控假阳性）」。用长度为 $m$ 的位数组和 $k$ 个独立哈希函数表示 $n$ 个元素时，最优哈希个数 $k \approx \frac{m}{n}\ln 2$；每个元素约 **10 bits** 即可把假阳性率压到 **~1%**。
+- **不支持直接删除**：多键共用同一 bit，清零会误伤其他键；需删除时换 **Counting Bloom Filter** 或 **Cuckoo Filter**。缓存穿透与 LSM-Tree 跳盘应用见 [缓存故障与 Bloom Filter](./Distributed-Systems.md#四种缓存故障怎样区分) 与 [LSM-Tree Bloom Filter](./Database.md#文件多了以后怎样少读怎样合并)。
 
 ### 数据处理
 
@@ -280,6 +281,60 @@ https://en.wikipedia.org/wiki/Bloom_filter
   def get_max_amax(tensor):
       return tf.reduce_max(tf.abs(tensor))
 ```
+
+#### 内存受限下的海量日志流统计：外存精确分治 vs 单遍概率草图
+
+典型约束：单机 **4GB RAM** 处理 **1TB 日志流**（约 100 亿条记录）。直接建全局 HashMap 会因唯一 Key 膨胀与对象头开销（1 亿唯一 Key 即可吃掉 10–30GB）瞬间 OOM。架构设计必须先算清 **内存预算、磁盘 I/O 带宽账与误差容忍度**，再在「两遍外存精确分治」与「单遍有界误差草图」之间做取舍。
+
+##### 1. 精确方案：哈希分桶分治 vs 外部归并排序
+
+**方案 A：两遍哈希分桶 + 局部预聚合 + 小顶堆（精确 Top-K 频次首选）**
+
+1. **内存与 FD 预算**：4GB RAM 须预留 ~1–1.5GB 给 OS Page Cache 与运行时，可用工作内存约 2.5–3GB。按目标每桶原始体量 256–512MB 切分 $M = 2048$（或 $1024$）个分区文件；注意提前调高文件描述符上限 `ulimit -n`（$> M + 256$），并为每桶分配固定写缓冲（如 512KB–1MB，总缓冲 $\le 1\text{ GB}$）合并顺序刷盘，避免随机小 I/O 打穿磁盘。
+2. **Pass 1（流式分片 + Map-side 局部预聚合）**：流式读取 1TB 日志，对每条记录用 `bucket = hash1(key) % M` 决定去向——**核心不变量：相同 Key 必然落入同一桶**。
+   - **区分两种热点倾斜（Skew）**：
+     - **单 Key 超级热点**（例如单个爬虫 IP 重复占了 200GB）：**换哈希盐二次切分完全无效**（同一个 Key 怎么哈希都在同一桶）！正确解法是在内存攒一批（如 1GB）做 **Local Combiner 预聚合**，写盘时落紧凑的 `(key, partial_count)` 对，直接把 200GB 重复写入压成几 KB；而且 Pass 2 读桶也是流式累加 `dict[key] += partial_count`，决定内存是否溢出的不是**桶文件大小**，而是**桶内唯一 Key 数（Cardinality）**。
+     - **哈希碰撞/桶内唯一 Key 过多**（某桶唯一 Key 数仍撑爆 2.5GB 内存）：对该溢出桶换**新哈希盐（`hash(salt2, key) % M2`）**递归再切即可。
+3. **Pass 2（逐桶精确计数 + 容量 $K$ 最小堆）**：依次把每个分区文件流式读入内存汇总 `dict[key] -> total_count`，遍历更新全局容量为 $K$ 的**小顶堆（`heapq`）**（仅当 `count > heap[0][0]` 时 `heapreplace`，时间 $O(U \log K)$、堆空间 $O(K)$），完结即释放该桶 `dict`。
+4. **I/O 成本账**：总计约 **3TB 顺序 I/O**（读原始 1TB + 写中间分区 $\le 1\text{TB}$ + 再读分区 $\le 1\text{TB}$；开启 Local Combiner 后后两项在 Zipf 分布下大幅缩小），在 2–3 GB/s NVMe 上约 15–20 分钟，普通 SATA/云盘（300 MB/s）约 2–3 小时。
+
+**方案 B：外部归并排序（External Merge Sort）**
+
+- 每次读入 2GB 日志在内存排序（并做局部聚合）写成一个有序 Run 文件（约 500 个 Run），再用容量 500 的**小顶堆 / 败者树做 K 路归并**，顺次扫过相同 Key 累加并维护 Top-K 最小堆。
+- **取舍**：天然免疫任意哈希倾斜，且顺手产出全局有序结果（适合精确分位数或 Range Join）；代价是多了 $O(N \log N)$ 的内存排序 CPU 开销，且归并阶段需同时维护 500 路输入缓冲。
+
+##### 2. 在线单遍近似方案（KB–MB 级固定内存、单遍扫描、支持无限流与分布式可合并）
+
+当业务允许可控误差（或面对无界实时日志流无法回扫两遍）时，按统计目标选用三类经典草图/重象算法：
+
+1. **基数估计（去重计数 / UV）：HyperLogLog（HLL）**
+   - **原理**：把每个 Key 哈希成均匀 64-bit 串；若观测到连续 $k$ 个前导零（出现概率 $2^{-k}$），直观暗示大约见过了 $2^k$ 个不同元素。为压低单次估计的巨大方差，取前 $p$ 位把数据分到 $m = 2^p$ 个桶（寄存器），每桶仅用 **6 bit** 存剩余位中出现过的最大首个 `1` 位置 $M_j \in [1, 64]$，最终对各桶估计值 $2^{M_j}$ 取**调和平均（Harmonic Mean）**抗极端大值：
+     $$\hat{E} = \alpha_m \cdot m^2 \cdot \left(\sum_{j=1}^{m} 2^{-M_j}\right)^{-1},\qquad \sigma \approx \frac{1.04}{\sqrt{m}}$$
+   - **空间与精度锚点**：取 $p=14 \implies m=16{,}384$ 桶，仅占 **12 KB 内存**（Redis HLL 默认配置），标准相对误差约 **0.81%**（小基数段做 Linear Counting 修正）。
+   - **分布式合并**：两个分片或时间窗口的 HLL 合并只需逐桶取 $\max(M_A[j], M_B[j])$，满足交换律与结合律。
+
+2. **点频次估算与重象：Count-Min Sketch（CMS）+ 小顶堆**
+   - **原理**：维护一个 $d$ 行 × $w$ 列的二维计数矩阵 $C$ 与 $d$ 个两两独立哈希函数 $h_1 \dots h_d$。更新时对每行 $C[i][h_i(x)] \mathrel{+}= 1$；查询时取各行**最小值** $\hat{f}(x) = \min_{i=1..d} C[i][h_i(x)]$。
+   - **单边误差上界（只高估、绝不低估）**：哈希碰撞只会让桶值偏大，因此恒有 $f(x) \le \hat{f}(x)$。令宽度 $w = \lceil e / \varepsilon \rceil$、行数 $d = \lceil \ln(1/\delta) \rceil$，则对任意元素以至少 $1-\delta$ 概率满足：
+     $$f(x) \le \hat{f}(x) \le f(x) + \varepsilon N$$
+     例如 $\varepsilon = 10^{-3},\ \delta = 10^{-2} \implies w = 2719,\ d = 5$，总内存仅 `5 × 2719 × 4B ≈ 54 KB`！
+   - **为何必须配小顶堆**：CMS **不存储 Key 本身**，不能直接枚举“谁最热”；算 Top-K 时需边更新 CMS、边用容量 $K$ 的小顶堆（或哈希+堆）维护当前估测频次最高的 $K$ 个 Key。进阶可用 **Conservative Update**（更新时只对当前最小值对应的行 `+1`）大幅压低高估噪声；分布式合并只需同维度矩阵逐元素相加。
+   - **短板**：若分布非常均匀（非 Zipf 重尾），每个真实频次都很小，$\varepsilon N$ 的绝对误差可能淹没真实 Top-K；此时须调大 $w$ 或退回外存精确分治。
+
+3. **确定性重象追踪：Misra–Gries 与 Space-Saving**
+   - **Misra–Gries（Boyer–Moore 多数投票的 $k$ 路推广）**：维护最多 $k-1$ 个槽位的哈希表 `T`。新来 `x` 若已在表则 `T[x] += 1`；否则表未满则插入 `T[x] = 1`；表满则将**表内全部 $k-1$ 个计数同时 `-1`** 并删去归零项。
+     - **严格界（只低估、绝不高估）**：最多发生 $N/k$ 次全局扣减，因此对任意元素恒满足 $f(x) - N/k \le \hat{f}(x) \le f(x)$——**任何真实占比 $> 1/k$ 的重象 100% 必留在表中**。
+   - **Space-Saving（工业界流式 Top-K 首选升级版）**：维护 $m$ 个槽位（按最小计数组织成 Stream-Summary 链表或小顶堆）。表满遇到新键时，**不减所有槽位，而是直接替换当前最小计数键 `min_key`**，新键计数设为 `min_count + 1` 并记录误差上界 `err = min_count`，保证精确区间 `count - err <= f(x) <= count`。在 Zipf 分布下实测精度显著优于 CMS 与 Misra–Gries，且直接保存候选 Key 无需额外堆。
+
+##### 3. 工程选型全景对照
+
+| 任务与方案 | 扫描遍数与 I/O | 内存占用 | 误差方向与保证 | 抗倾斜与分布式可合并性 | 典型适用场景 |
+| --- | --- | --- | --- | --- | --- |
+| **哈希分桶 + Combiner + 小顶堆** | 2 遍（~3TB 顺序 I/O） | 2–3 GB（按桶复用） | **100% 精确** | Combiner 扛单 Key 热点，换盐扛多 Key 碰撞 | 计费、审计、离线报表、均匀分布精确 Top-K |
+| **外部归并排序（K-Way Merge）** | 2 遍（~3TB + 排序 CPU） | 2–3 GB | **100% 精确** | 天然免疫哈希倾斜，支持全局有序输出 | 精确分位数、去重排序、Join |
+| **HyperLogLog（HLL）** | **1 遍（1TB 顺序读）** | **~12 KB** | 相对标准误 ~0.81% | 天然可合并（逐桶 `max`） | UV 去重计数、SQL `APPROX_COUNT_DISTINCT` |
+| **Count-Min Sketch + 小顶堆** | **1 遍** | **几十 KB–数 MB** | **只高估**，$+\varepsilon N$（概率 $1-\delta$） | 天然可合并（矩阵相加）；怕均匀无重尾分布 | 实时监控热 Key 探测、DDoS/频次点查 |
+| **Misra–Gries / Space-Saving** | **1 遍** | **$O(k)$ / $O(m)$ 槽位** | MG 只低估 $-N/k$；SS 给精确上下界 | 支持归并（带误差上界合并）；Zipf 分布极准 | 单遍流式 Heavy Hitters / 在线 Top-K |
 
 
 

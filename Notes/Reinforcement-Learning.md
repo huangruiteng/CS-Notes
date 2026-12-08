@@ -1383,6 +1383,14 @@ target policy 想评估的行为，logged policy 至少探索过。
 
 即使不是完全没见过，只要分布差异很大，也会出问题。若 `P(omega_i)` 很小、`P*(omega_i)` 很大，importance weight 会爆炸，少数样本主导估计，方差极高。
 
+从方差定义直接展开可以看得更透（设权重 $w(a) = \frac{\pi_\theta(a)}{\pi_{\text{behav}}(a)}$，期望按 $a \sim \pi_{\text{behav}}$ 取）：
+
+$$\mathbb{E}_{\pi_{\text{behav}}}[w(a)] = \sum_a \pi_{\text{behav}}(a)\frac{\pi_\theta(a)}{\pi_{\text{behav}}(a)} = 1,\qquad \mathbb{E}_{\pi_{\text{behav}}}[w(a)^2] = \sum_a \pi_{\text{behav}}(a)\left(\frac{\pi_\theta(a)}{\pi_{\text{behav}}(a)}\right)^2 = \sum_a \frac{\pi_\theta(a)^2}{\pi_{\text{behav}}(a)}$$
+
+$$\operatorname{Var}_{a \sim \pi_{\text{behav}}}\bigl[w(a)\bigr] = \mathbb{E}[w^2] - (\mathbb{E}[w])^2 = \sum_a \frac{\pi_\theta(a)^2}{\pi_{\text{behav}}(a)} - 1 = D_{\chi^2}\bigl(\pi_\theta \,\|\, \pi_{\text{behav}}\bigr)$$
+
+**两动作反例**：设 $\pi_\theta(a_1)=\pi_\theta(a_2)=0.5$，旧策略几乎不选 $a_1$（$\pi_{\text{behav}}(a_1)=0.001,\ \pi_{\text{behav}}(a_2)=0.999$），奖励 $f(a_1)=1, f(a_2)=0$（真实期望 $0.5$）。虽然理论无偏，但 99.9% 的 batch 采不到 $a_1$（估计为 0），0.1% 撞到一次就乘以权重 $w(a_1)=500$，直接劫持整步梯度；方差 $\operatorname{Var}[w] = \frac{0.5^2}{0.001} + \frac{0.5^2}{0.999} - 1 = 249.25 \approx 250$。若推广到长程多轮 RL，整条轨迹的连乘权重 $w(\tau)=\prod_{t=1}^T \frac{\pi_\theta(a_t\mid s_t)}{\pi_{\text{behav}}(a_t\mid s_t)}$ 哪怕每步只偏 2%，$T=1000$ 时也会指数放大到 $1.02^{1000}\approx 4\times 10^8$；即便 PPO/GRPO 拆成逐 token 比率，异步陈旧度过大或推理端 FP8 量化压低尾部概率，仍会在个别 token 上引爆权重导致策略坍缩。
+
 clipping 的做法是只信任权重不太大的样本：
 
 $$
@@ -2754,6 +2762,19 @@ RL 的训练 workload 同时包含 LLM 训练（**计算受限 / Compute-bound**
 | **共卡时分同步（Colocated Sync）** | veRL（HybridFlow）、Kimi K1.5 | 同一批 GPU 交替跑 Rollout 与 Train，靠引擎切换（Offload / Resharding）复用显存 | 严格 on-policy（无策略陈旧度）；所有卡 100% 投入当前阶段，中小规模算力利用率高 | 存在训推切换开销与长尾同步气泡；遇到几分钟级编译/沙箱长尾时气泡放大，适合纯推理/短工具链 |
 | **池化解耦异步（Disaggregated Async）** | AReaL、大规模异步 Agentic RL | Rollout 池、Sandbox 池、Learner 池物理分离，轨迹经异步缓冲队列流向 Learner，新权重异步广播回 Rollout | 彻底消除同步屏障与长尾空转，各池按计算/访存/CPU 特征独立配比与扩缩（甚至复用 PD 分离） | 引入策略陈旧度（Staleness）、多版本轨迹拼接、训推数值失配与双向背压控制；适合长程多轮 Agentic RL |
 
+#### Rollout 池与 Learner 池的动态配比推导
+
+池化解耦后，Rollout 池（$N_R$ 卡）与 Learner 池（$N_L$ 卡）的配比不是拍脑袋定死，而是由**稳态生产-消费吞吐守恒**决定（既不让 Learner 饥饿空转，也不让 Buffer 积压到超 $\tau_{\max}$ 白采丢弃）：
+
+$$N_R \cdot \lambda_R \cdot \eta_{\text{valid}} = N_L \cdot \frac{\lambda_L}{E_{\text{ppo}}} \quad\Longrightarrow\quad \frac{N_R}{N_L} = \frac{\lambda_L}{\lambda_R \cdot \eta_{\text{valid}} \cdot E_{\text{ppo}}}$$
+
+其中：
+- **$\lambda_L$** 为 Learner 单卡吞吐（Compute-bound，大 batch 矩阵乘 MFU 较高），**$\lambda_R$** 为 Rollout 单卡生成吞吐（Memory-bound，受权重与长上下文 KV 搬运及长尾拖累）；
+- **$E_{\text{ppo}}$** 为每批样本在 Learner 上的复用 epoch 数（GRPO / 异步控陈旧度通常取 $1$）；
+- **$\eta_{\text{valid}} < 1$** 为有效样本保留率，叠加三道折损：① [DAPO 动态采样](#dapo-动态采样按有效题组凑满训练批次)过滤全对/全错题组；② 超 $\tau_{\max}$ 过期丢弃与沙箱故障重采；③ 多轮环境返回的超长日志占据大量 Prefill 但 `loss_mask = 0` 不贡献生成。
+
+**手算锚点**：经验上同步采样耗时占 60%–70% 直接对应 6:4–7:3；代入具体数值验证，若 $\lambda_L = 3000\text{ tok/s}$、$\lambda_R = 2000\text{ tok/s}$、$\eta_{\text{valid}} = 0.65$、$E_{\text{ppo}} = 1$，则 $\frac{N_R}{N_L} = \frac{3000}{2000 \times 0.65} \approx 2.31 \approx \mathbf{7:3}$。训练进程中回答变长（$\lambda_R$ 下降）或简单题逐渐全对（$\eta_{\text{valid}}$ 下降）会让静态配比失衡，因此工程上以 Replay Buffer 水位和平均 staleness 为反馈闭环，对缓冲池节点做动态扩缩或弹性借卡（甚至推至 8:2）。
+
 ### Partial Rollout、跨卡调度与快速权重同步
 
 #### 可中断 Partial Rollout 与跨 GPU 统一调度
@@ -2812,7 +2833,9 @@ RL 的训练 workload 同时包含 LLM 训练（**计算受限 / Compute-bound**
 
 ### 异步 Agentic RL 端到端系统闭环（环境、验证与 10× 拐点）
 
-把推理、训练、沙箱与验收放进同一张生产数据流图里，四条独立流各自解耦：
+把推理、训练、沙箱与验收放进同一张生产数据流图里，四条独立流（异步权重广播流、精确轨迹流、沙箱执行与分叉流、树外验证与归因流）各自解耦，并由双向背压闭环与三大硬不变量守住稳态（[Excalidraw 可编辑源文件](./Reinforcement-Learning/async-agentic-rl-pipeline.excalidraw)）：
+
+![大规模异步 Agentic RL 训练管线端到端参考架构](./Reinforcement-Learning/async-agentic-rl-pipeline.png)
 
 ```text
                        ┌─────── (1) 异步权重广播流 (RDMA / Checkpoint Engine, policy_version) ───────┐
@@ -2835,7 +2858,7 @@ RL 的训练 workload 同时包含 LLM 训练（**计算受限 / Compute-bound**
 
 落实到生产落地，还有三条最容易踩坑的工程边界：
 
-1. **沙箱稀疏等待与 `<100ms` 组内分叉**：Agentic RL 中等待模型推理常占沙箱生命周期的 90%–98%，靠 [AgentENV 的 pause/resume 与 CoW 快照分叉](./AI-Agent-Engineering.md#agentenv-的快照分叉与资源复用) 可把 CPU/内存超卖比推到十倍量级，并从同一中间检查点毫秒级扇出 $G$ 条 GRPO 组内分支（共享依赖与预热进程，避免镜像拉取风暴）。
+1. **沙箱稀疏等待、四态正交调度与 `<100ms` 组内分叉**：Agentic RL 中等待模型推理常占沙箱生命周期的 90%–98%，借助 [Cold / Warm / Active / Paused 四态正交矩阵](./AI-Agent-Engineering.md#4-沙箱百万级调度多宿主接入与能力漂移感知) 与 [AgentENV 的 pause/resume 与 CoW 快照分叉](./AI-Agent-Engineering.md#agentenv-的快照分叉与资源复用)，可将 CPU/内存超卖比推到十倍量级，并从同一 `Paused`/检查点状态毫秒级 `1 → G` 扇出 GRPO 组内分支（共享干净页与预热进程，避免镜像拉取风暴）。
 2. **树外防作弊验证 + 设施故障与策略失败严格分离**：测试脚本与断言必须挂载在受测 Agent 不可读写的独立命名空间/宿主侧，或从终态 fork 出独立评分沙箱执行；同时通过运行日志严格区分「模型做错（有效负样本）」与「沙箱 OOM / 工具超时 / 验证器 Bug（设施故障）」，后者必须 mask 或重采，绝不能当作 `reward = 0` 污染梯度（详见 [从一次运行到可用的训练样本](#从一次运行到可用的训练样本) 与 [Reward hacking](#reward-hacking)）。
 3. **规模扩大 10× 时最先击穿的四个拐点**：
    - **权重广播风暴**：千卡以上高频同步百 GB 级权重打爆 RDMA 带宽 → 改分层广播（节点内 NVLink/SHM + 跨机 RDMA 组播/树形分发）+ 控制更新频率，并配合分批滚动切权避免全池同时停顿。

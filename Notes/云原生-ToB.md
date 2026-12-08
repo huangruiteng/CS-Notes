@@ -852,6 +852,26 @@ Secret 的 `data` 字段使用 Base64 编码，**编码不等于加密**；保�
 
 完整修复顺序：恢复当前有效状态 → 回写 Git / Chart / 发布平台的配置来源 → 验证下一次滚动发布仍能重建并通过业务验收。只修改 Pod 可能被工作负载控制器替换；只修改集群声明，则可能被 GitOps 自愈或后续发布覆盖。普通 Kubernetes 控制器不会自行读取 Git，覆盖取决于实际配置所有者和调和机制，见 [GitOps 与 ArgoCD](#gitops--argocd)。
 
+#### 节点隔离与调度治理：Cordon、Taint / Toleration 与 Drain
+
+节点出现硬件故障、网络异常或需要停机维护时，Kubernetes 通过三个正交原语完成“拉警戒线 → 语义污点隔离 → 排空迁移”，防止故障机器变成反复拉崩后续作业的“黑洞节点”：
+
+| 机制 | 本质与常用命令 | 对新 Pod 与存量 Pod 的影响 |
+| --- | --- | --- |
+| **`Cordon`** | 拉警戒线（`kubectl cordon <node>`），将节点标为 `SchedulingDisabled`（底层自动加 `node.kubernetes.io/unschedulable:NoSchedule` 污点） | **不再派发新 Pod**；该节点上**正在运行的存量 Pod 保持不动** |
+| **`Taint` / `Toleration`** | 给节点贴带**语义原因 + 排斥力度**的污点（如 `kubectl taint nodes <node> gpu-fault=xid48:NoSchedule`） | 普通工作负载一律被挡在门外；**只有显式声明匹配 `Toleration`（容忍）的特权 Pod（如硬件巡检、压测或日志采集 DaemonSet）才允许调度上来** |
+| **`Drain`** | 排空节点（`kubectl drain <node> --ignore-daemonsets`），先隐式 `Cordon` 再按驱逐 API 优雅逐出普通 Pod | 触发外层控制器（Deployment / StatefulSet / 训练调度器）在健康节点或热备池重建工作负载 |
+
+**`Taint` 的三种 `effect` 力度**：
+- **`NoSchedule`**：硬排斥新 Pod，存量 Pod 不驱逐；
+- **`PreferNoSchedule`**：软排斥，调度器尽量避开，无可用节点时仍可调度；
+- **`NoExecute`**（最强）：既拒绝新 Pod，也**立即驱逐**当前节点上未声明匹配 `Toleration` 的存量 Pod（可配合 `tolerationSeconds` 设宽限期）。
+
+**标准故障隔离与恢复链路**（如大规模 GPU 训练集群发现坏卡/真 Straggler，见 [GPU 集群容错自愈闭环](./GPU.md#千卡集群-step-time-毛刺与-nccl-watchdog-超时排障决策树)）：
+1. 监控探针（如 DCGM / Watchdog）判定节点异常 → 立即 **`Cordon` + 打带具体故障码的 `Taint`**（挡住所有业务作业，同时放行带 `Toleration` 的诊断探针上机复检）；
+2. 执行 **`Drain`** 优雅驱逐在跑训练 Pod，由上层编排器从热备池拉起替补节点并从最近 Checkpoint 恢复；
+3. 硬件复检或换卡验收通过后，执行 `kubectl uncordon <node>` 并移除故障 `Taint`，重新放回生产调度池。
+
 #### k8s with MLSys
 
 * Persia: https://github.com/PersiaML/tutorials/blob/main/src/kubernetes-integration/index.md
