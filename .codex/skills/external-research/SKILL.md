@@ -21,6 +21,17 @@ implementation feasibility, comparative performance, or the creator's rationale.
 Search those separately when necessary. Library documentation can establish a
 rendering technique, but cannot establish that a product experience is useful.
 
+For conceptual, strategic, organizational, or mechanism-design questions (not
+just concrete software libraries or UI demos), structure retrieval across three
+complementary lenses instead of hunting only for confirming anecdotes:
+1. **Foundational mechanism / theory** (e.g., incentive theory, systems laws,
+   economic or scaling constraints that explain *why* the phenomenon occurs);
+2. **Cross-organization / historical precedents** (real deployments that tried
+   comparable designs and the concrete mechanisms that made them work);
+3. **Failure modes and counterexamples** (why similar schemes decayed, got gamed,
+   or backfired in practice, and what boundary conditions separate survivors
+   from failures).
+
 A correction changes the retrieval target immediately. Reclassify existing finds
 as relevant, secondary inspiration, or discarded; do not keep broadening the
 wrong category. Keep a compact working note of the question, evidence gaps and
@@ -95,7 +106,11 @@ research into public artifacts. Reuse assets only within their allowed boundary.
 Separate **what the source shows** from **what to adopt here**. Compare candidates
 on the same user question, not on popularity or a feature tally. For each strong
 reference, state the transferable mechanism, the part that does not fit, and the
-next artifact or experiment it informs.
+next artifact or experiment it informs. When the user shares an initial
+hypothesis or asks for broad research plus independent thinking, stress-test
+that hypothesis against the strongest retrieved counterexamples and close its
+unexamined incentive, operational, or boundary loopholes rather than merely
+echoing it back with citations.
 
 When the task includes implementation or an RFC, update that owning artifact
 within the existing authorization. Replace stale conclusions instead of appending
