@@ -21,6 +21,7 @@
 | Agent 工作流 / 算法 / 评估：AFlow、AgentFlow、ATIF、τ-bench、RLM / RAH、SubAgent / MultiAgent、Temporal、Long-running control plane | [AI-Applied-Algorithms.md](./AI-Applied-Algorithms.md) |
 | 早停与交付失真：外部验收、主动停止／预算截断、真实部署评测、grader 诊断与轨迹复核 | [Reward seeking 与验收设计](./AI-Applied-Algorithms.md#reward-seeking早停与交付失真)；[RL 激励、Contrastive SDF 与 MONA](./Reinforcement-Learning.md#reward-hacking) |
 | verification-gated 协作：Prove2Me 用 Lean type-check 当裁判，把数学形式化拆成 open-leaves 众包任务树（sketch 分解 / 防自证规则 / 可复用引理依赖图） | [AI-Applied-Algorithms.md - Prove2Me](./AI-Applied-Algorithms.md#prove2me把数学形式化做成-open-leaves-众包验证器当裁判) |
+| 形式化验证工程化与 Agent 反作弊门禁：纯内核抽取（h5i / Rust→Aeneas→Lean）、显式放弃保证与四层验证栈（OpenAI Pando）、Safety/Liveness/公平性、不对称规格演化与变异自检 | [形式化验证与Lean.md](./形式化验证与Lean.md) |
 | KDA 性能优化 agent 规则（Profile → Diagnose → Plan → Candidate → Validate → Measure → Promote/Reject） | [GPU.md](./GPU.md) |
 | 一致性程序 = 公开契约 + 自证 + 官方审查 + 版本化徽章 → agent benchmark / harness 生态 | [Software-开源项目成功之道.md](./Software-开源项目成功之道.md) |
 | Agent 的个人数据源与工具边界：GreenBubbles（本机只读微信库 + policy / audit 授权层 + 个人记忆 skill 流水线） | 本文件 [Agent 应用技术架构、系统设计](#agent-应用技术架构系统设计) |
