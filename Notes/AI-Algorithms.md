@@ -571,7 +571,7 @@ $$
 
 从中可抽象出一条研究反馈链：允许探索 → 发现有信息量的信号 → 复现和归因 → 共享经验 → 再扩大投入。减少短期指标干扰，并不自动完成后面的验证。演讲最后也承认，自研可能掉队，公司可能付出沉重代价，并无全球领先的把握；“Because it is there”表达的是风险下的选择，而非技术或投资回报保证。
 
-**需更正的引言说法**：原文称模型已从 IMO 金牌推进到解决 NS 方程和黎曼猜想等千禧年难题，但没有给出证明或验收来源。截至 2026-12-05 核验，[Clay 的黎曼猜想页](https://www.claymath.org/millennium/riemann-hypothesis/)与[Navier–Stokes 页](https://www.claymath.org/millennium/navier-stokes-equation/)仍标为 Active。不能据该演讲将两项视为公认已解决，也不能把数值模拟、局部结果或特定方程求解与千禧年问题的证明等同。
+**需更正的引言说法**：原文称模型已从 IMO 金牌推进到解决 NS 方程和黎曼猜想等千禧年难题，但没有给出证明或验收来源。截至 2026-12-05 核验，[Clay 的黎曼猜想页](https://www.claymath.org/millennium/riemann-hypothesis/)与[Navier–Stokes 页](https://www.claymath.org/millennium/navier-stokes-equation/)仍标为 Active。不能据该演讲将两项视为公认已解决，也不能把数值模拟、局部结果或特定方程求解与千禧年问题的证明等同。数学家怎样判断证明中的新意，见[AI 生成的数学证明](#ai-生成的数学证明从解出一道题到得到一种方法)。
 
 ## Literature Review
 
@@ -5500,6 +5500,36 @@ AI for Science 是一个在大语言模型热潮之前便已开始的方向。�
 演讲称，2026 年 7 月启动的 STEM 科学家计划联合物理、化学、生物和材料研究者，围绕真实问题合作；还预告通用模型驱动专业工作流设计多个目标蛋白，并通过外部 CRO（合同研究组织）验证，部分工作建立在 Protenix 上。这里的“预告”和“通过验证”须保留原语境：文章未提供完整实验协议、对照、数据或论文，不能扩成已完成全部药效、安全性与临床验证。
 
 这些案例分别改善计算速度、预测质量、候选产生或实验流程。真正的反馈闭环还需要保存候选版本、实验条件和可比较的结果，判断哪一环节改善了最终科学或产业终点；通用模型、专业工具和物理实验的贡献不能混算。研发组织与模型路线的背景见[前沿模型自研](#前沿模型自研计算效率实验归因与真实世界反馈)。
+
+### AI 生成的数学证明：从解出一道题到得到一种方法
+
+读一份 AI 生成的证明，可以分开问三件事。它证明的命题和原问题是否一致？哪一步让原来走不通的路线走通了？换一道题，这一步还能不能用？即便 [Lean 检查了给定命题的证明](./形式化验证与Lean.md#43-能构建和证明已经闭合是两次检查)，后两个问题仍值得数学家花时间重读。
+
+[Young 的帖子](https://x.com/yongongx/status/2131416961544597934)把黎曼猜想也列入了讨论范围。核对 Sylvia Serfaty [2026 年 12 月 11 日的介绍](https://proofsandprompts.com/2026/12/11/ai-generated-proofs-commentary/)和[她收集的十篇评论](https://serfatysylvia.github.io/AI-proofs-commentary/index.html)，其中 Levent Alpöge 与 Claude 合作的案例是**六维球面的复结构**。关于黎曼猜想，Alpöge [另有证明声明](https://alpo.ge/remark.pdf)，这组评论没有评审那份证明。Serfaty 向已在研读相关手稿的数学家发去同一组开放问题，收录的是非正式答复。首页关于原创性和人类思维盲点的归纳是她的个人判断。
+
+#### 新意可能在于换了构造顺序，也可能在于选对中间量
+
+**六维球面能否用复坐标描述？** 在每个点的切空间上定义类似“乘以虚数单位”的线性运算，并让它随点光滑变化，就得到了殆复结构（almost complex structure）。要让局部复坐标之间的变换都是全纯的，还需满足可积性。[Étienne Ghys](https://serfatysylvia.github.io/AI-proofs-commentary/ghys-six-sphere.html) 指出，许多几何学家长期在找排除这种结构的理由。Alpöge 与 Claude 从另一头入手，先造出一个有复坐标的空间，再认出它是球面。
+
+具体做法是在黎曼球面上挖去几个点，在其余每个点上放一个随位置变化的二维复环面。底空间贡献一个复维度，纤维贡献两个，合起来恰好是六个实维度。维数相同还远远不够。先要弄清环面靠近被挖去的点时怎样退化，才能在补全空间时保住复结构。再证明整体单连通、整数同调与六维球面相同，借助分类定理辨认出六维球面。这样就把寻找可积复结构的困难，转移到了如何补全空间和辨认拓扑上。[Philip Engel 的几何重述](https://arxiv.org/abs/2609.38442)
+
+**为什么求二阶导数的界，反而要算四阶导数？** [Christophe Garban](https://serfatysylvia.github.io/AI-proofs-commentary/garban-polyakov.html) 读 Polyakov 猜想的格点证明时，目标是控制自旋系统受扭转时配分函数的二阶变化。证明引入四个不直接对应物理扭转的扰动方向，对同一个四阶混合偏导做两种估计，再从中推出所需的二阶界。[Roland Bauerschmidt](https://serfatysylvia.github.io/AI-proofs-commentary/bauerschmidt-polyakov.html) 指出，证明利用了旋转的不可交换性。比如在三维空间里，分别绕两条垂直的轴转 90 度，换个次序结果就会变。平面内绕同一点的旋转则与次序无关。逐行看懂推导之后，仍然很难解释当初为什么会去试这个辅助量。
+
+#### 旧工具怎样在新问题里起作用
+
+[OpenAI 的三维 Navier–Stokes 构造](https://openai.com/index/navier-stokes-solution/)从静止出发，施加特定的光滑外力。手稿声称速度峰值在有限时间内变得无界，而总动能保持有界。两者可以同时成立，因为高速区也在收缩。这里要保留“存在这样的外力”这个条件，不能直接去掉外力。
+
+[Vlad Vicol](https://serfatysylvia.github.io/AI-proofs-commentary/vicol-navier-stokes.html) 和 [Matt Novack](https://serfatysylvia.github.io/AI-proofs-commentary/novack-navier-stokes.html) 都关注一个难点。把近轴和远处的两种流动拼起来，会在中间留下过大的误差。常规凸积分靠叠加振荡波逐步纠偏，直接加足够强的波又会破坏所需的控制。新构造让径向和轴向按不同比例缩放，缩放还随轴向位置变化。先放入微小扰动，借流动的不稳定性把波放大到足以纠偏，再让黏性把波耗散掉。这样，过去常用来构造粗糙解的工具，参与构造了爆破时刻之前仍光滑的解。
+
+Novack 说自己借助 AI 才读懂这篇手稿。Garban 也在读格点证明的第二三页就卡住了，后来请模型帮忙梳理。能复述整体策略、能逐行核查、能解释为什么想到这条路，三者的难度并不总是一致。
+
+| 案例 | 专家从证明里读出了什么 |
+| --- | --- |
+| [Mumford–Shah 猜想](https://serfatysylvia.github.io/AI-proofs-commentary/lemenant-mumford-shah.html)与[二维结晶](https://serfatysylvia.github.io/AI-proofs-commentary/leble-crystallization.html) | Lemenant 主要读了 Deangelis 整理的版本，认为难在繁琐的二阶计算和化简技巧。Leblé 看到一个起初显得太粗的不等式竟能奏效，反思同行可能一直在找过于复杂的办法。 |
+| [Kakeya 与傅里叶限制问题](https://serfatysylvia.github.io/AI-proofs-commentary/guth-kakeya-restriction.html) | Guth 原本期待推广三维的代数几何方法，新稿似乎从“每个方向一根管”中挖出了与偏微分方程有关的守恒律。他明确说自己刚开始读，还说不清这个守恒律。 |
+| [无理性与 Bloch 猜想](https://serfatysylvia.github.io/AI-proofs-commentary/charles-irrationality-bloch.html) | Charles 发现圆周率的无理性度量论证可以放回已有的丢番图几何框架。对 ζ(5)，关键计算背后的几何意义仍待解释。对 Bloch 猜想，构造容易理解，适用范围却还不清楚。 |
+
+[算子代数的例子](https://serfatysylvia.github.io/AI-proofs-commentary/shlyakhtenko-operator-algebras.html)最能说明怎样把一次性的技巧变成通用工具。研究者原想用一批工具区分不同的自由群因子，手稿却用它们证明同构。按 Shlyakhtenko 的介绍，数学家又把关键技巧提炼成一个更一般的引理，既能统一处理自由群因子同构与冯·诺依曼代数的单生成问题，还能推出原稿没有讨论的结果。读到这里，可以把“这一步很巧”改写成一个具体问题：去掉原题的哪些条件，这个引理仍然成立，能替另一道题省掉哪段推导？
 
 ### AIDD：从模型建议到实验、临床与交付
 
