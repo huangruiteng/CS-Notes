@@ -21,7 +21,8 @@
 | Agent 工作流 / 算法 / 评估：AFlow、AgentFlow、ATIF、τ-bench、RLM / RAH、SubAgent / MultiAgent、Temporal、Long-running control plane | [AI-Applied-Algorithms.md](./AI-Applied-Algorithms.md) |
 | 早停与交付失真：外部验收、主动停止／预算截断、真实部署评测、grader 诊断与轨迹复核 | [Reward seeking 与验收设计](./AI-Applied-Algorithms.md#reward-seeking早停与交付失真)；[RL 激励、Contrastive SDF 与 MONA](./Reinforcement-Learning.md#reward-hacking) |
 | verification-gated 协作：Prove2Me 用 Lean type-check 当裁判，把数学形式化拆成 open-leaves 众包任务树（sketch 分解 / 防自证规则 / 可复用引理依赖图） | [AI-Applied-Algorithms.md - Prove2Me](./AI-Applied-Algorithms.md#prove2me把数学形式化做成-open-leaves-众包验证器当裁判) |
-| 形式化验证工程化与 Agent 反作弊门禁：纯内核抽取（h5i / Rust→Aeneas→Lean）、显式放弃保证与四层验证栈（OpenAI Pando）、Safety/Liveness/公平性、不对称规格演化与变异自检 | [形式化验证与Lean.md](./形式化验证与Lean.md) |
+| 形式化验证工程化与 Agent 反作弊门禁：纯内核抽取（h5i / Rust→Aeneas→Lean）、显式放弃保证与四层验证栈（OpenAI Pando）、纯函数状态机百万级穷举（阿福）、Safety/Liveness/公平性、不对称规格演化与变异自检 | [形式化验证与Lean.md](./形式化验证与Lean.md) |
+| 外围系统 RSI 与可规模化 Verifier 驾驭 Agent Swarm：六角色正交分工、两道物理隔离墙、分级评测漏斗、数据集污染度台账与 RLCD 数值/不动点门禁 | 本文件 [可规模化 Verifier 驱动的外围系统 RSI](#可规模化-verifier-驱动的外围系统-rsi六角色-swarm隔离墙与污染度台账) |
 | KDA 性能优化 agent 规则（Profile → Diagnose → Plan → Candidate → Validate → Measure → Promote/Reject） | [GPU.md](./GPU.md) |
 | 一致性程序 = 公开契约 + 自证 + 官方审查 + 版本化徽章 → agent benchmark / harness 生态 | [Software-开源项目成功之道.md](./Software-开源项目成功之道.md) |
 | Agent 的个人数据源与工具边界：GreenBubbles（本机只读微信库 + policy / audit 授权层 + 个人记忆 skill 流水线） | 本文件 [Agent 应用技术架构、系统设计](#agent-应用技术架构系统设计) |
@@ -2443,6 +2444,51 @@ A2 的 validation success 从 `0.85` 升到 `1.00`，hidden 也从 `0.85` 升到
 - LoopsBench 是 RFC v0 组合（ALE / LHTB / DeepSWE）之外的第 4 个天然候选：它专门测「Loop 层」（依赖 DAG 上的持续推进 + regression 守卫），比 LHTB 更贴近软件工程的 dependency 结构，与 LHTB（terminal 长 loop + dense progress）互补；
 - 论文列为开放问题的 state retention / residual routing / regression obligation retention，正是 LoopX 的 goal state / evidence ledger / todo ownership / replan / completion audit 语义——可在 LoopsBench 上做 C2 / C3 机制研究（证据：跨 run 是否真的减少重复路由与 regression）；
 - 方法论可复用：lower-bound 依赖图（宁缺勿滥）、Ready Frontier 动态评测、Regression Obligation 持续守卫、评测与编辑环境分离（呼应 LHTB 的 verifier isolation 教训）；对 eval 纪律意味着 benchmark 层只做 observation，不改任务与 verifier 语义。
+
+#### 可规模化 Verifier 驱动的外围系统 RSI：六角色 Swarm、隔离墙与污染度台账
+
+> 来源：[陈梓康（阿里技术，2026-12-10）：可规模化的 Verifier 是 RSI 的核心——通过实战讲述如何使用形式化验证与 Critic Model 驾驭 Agent Swarm](https://mp.weixin.qq.com/s/Xr9XOivxSeLlcl_PMh_F7g)。关联基础理论已按主题拆分沉淀：[最小充分统计量 / 伪重复 / 孔多塞定理 / 比值期望不等式](./mathematics.md#选优后的统计推断赢家诅咒多重比较与提前停止)、[严格正常评分规则 / 浮点非结合律与 Adam 放大 / 捷径学习](./Machine-Learning.md#严格正常评分规则strictly-proper-scoring-ruleslog-lossbrier-与-spherical-loss)、[KL 信赖域不动点翻盘下界](./Reinforcement-Learning.md#kl-信赖域不动点翻盘下界与分布锁死诊断)、[18.8 万态纯函数状态机与 96 点变异测试](./形式化验证与Lean.md#23-阿里阿福记忆归属纯函数状态机--百万级穷举--96-点单点变异当老师不当拐杖)。
+
+**核心主张**：编码 Agent 基座权重固定时，RSI 的真正载体是**外围工程系统**——让本轮沉淀的形式化规则、校验脚本、分级评测与实验台账自动约束下一轮。可用 token 预算扩大 10 倍后，单 session 会撞上上下文腐化（Context Rot）、串行等待与 [Goodhart 定律](./Machine-Learning.md#goodhart-定律代理指标成为优化目标)引发的裁判放水；裸开多 session 则制造 10 倍速混乱。破局杠杆是**最小权限原则（Principle of Least Privilege）+ 可规模化的 Verifier / Critic**。
+
+##### 1. 六角色正交编队与两道物理隔离墙
+
+![六角色 Swarm 与两道物理隔离墙](./AI-Agent-Engineering/swarm-two-isolation-walls.jpg)
+
+- **六角色职责切分**：`target`（在独立 `git worktree` 改代码/提示词/配方）、`critic`（诊断异常、区分竞争解释、提方案或不动代码的探针 `Probe`）、`limitation`（外圈预算/白名单/禁区护栏）、`eval`（独立题库 session 按现行标准量分并报统计不确定性）、`gate`（`main session` 裁定合入/回滚/留旁支/补留出）、`ledger`（记录试过的方向、拍板依据与成立前提）。随并发增多，单环演化成含探针小环、多分支回退、错标交接单返修 `eval` 的网状结构。
+- **两道硬物理隔离墙**：
+  1. **主从分离**：`main session` 只保留全局口径并把守 `gate/ledger/limitation`，**只回收结论摘要、Git commit hash 与产物路径**，严禁几万行过程日志倒灌；
+  2. **修改与评测分家**：改代码的 `sub session` 对回归题库（近 700 题、20 个梯度 suite）**只有读权限**；抓到确凿历史错标必须提交列明题号、状态机依据和影响范围的**交接单（handoff）**，由独立 `unitcase-main` 核实修订并刷新 **SHA-256 套件指纹**（实战据此修订 11 案共 29 处预期答案）。
+- **10× token 的高信噪比投向（避开同源投票陷阱）**：由 [孔多塞陪审团定理](./mathematics.md#孔多塞陪审团定理condorcets-jury-theorem与相关性陷阱) 可知，共享基座与上下文的同源 Agent 投票误差高度正相关，无法产生独立证据。应把算力投向：① **正交切口推导 + 本地脚本逐条验算**（4 路强推理拆 50+ 命题写脚本验算推翻初稿 3 处错；11,000 行生产代码静态扫 36 条 → 5 并发复现确认 31 真 / 4 部分 / 1 误报 + 额外抓 3 漏洞）；② **有限变量控制（一假设一分支 + 动手前预注册 Pre-registration）**，动代码前声明归因预期、竞争解释与放弃条件，让「验证后决定不改」留旁支归档成为正常产出。
+
+##### 2. 分级评测漏斗、改系统/修尺子分账与数据污染度台账
+
+![改系统与修尺子分账、三级验证漏斗与统计门禁](./AI-Agent-Engineering/eval-three-tier-funnel-and-split-ledger.jpg)
+
+- **改系统 vs 修尺子严格分账**：同一线上版本在「原导出旧 GT」得 `84.34%`、在「修导出新 GT」得 `89.69%`（横向 `+5.35 pp` 全是尺子变了）；换尺子必须用新口径在共有样本上重评旧版，纵向同口径比才是系统真进步。
+- **三级验证漏斗**：
+  1. **第一级（秒级 · 零调用受控重放）**：用已录制的基线模型输出跑新旧代码，逐字节比对输入与判定（实例中 359 案里 **355 案逐字节不变，仅 4 案变了**）；
+  2. **第二级（分钟级 · 局部配对探针）**：只对受影响的 4 案 + 10 个构造边界案，新旧两臂各跑 3 遍逐案配对；
+  3. **第三级（小时级 · 留出与全链路）**：平时用 `unit 设计集（434 题）` 调方案，过关看 `留出集（217 题）`，发布前跑 `Benchmark 2.0（299 案全链路，1 小时）`。
+- **统计与业务三红线**：测 3 轮噪声底线；按整段 `session` 做 **4,000 次配对 Bootstrap** 防 [伪重复](./mathematics.md#伪重复pseudoreplication聚类-bootstrap-与非对称决策风险)（95% CI 跨 0 按持平）；单列「记错具体人物却标可信」的**非对称风险红线**。
+- **数据集「读取污染度台账」**：
+
+![数据集 0-3 格读取污染度台账](./AI-Agent-Engineering/dataset-contamination-ledger.jpg)
+
+  把全盘数据按 6 列管理并标 **0–3 格读取污染灯**（3 格 = 每次实验都读且按它挑过配方）：保留 **0 格「冰封留出」（857 行 · 2,194 题 · 403 真实会话，“没人读过”）**；设「换序 600 会话 `setB`」检置换不变性；且诚实追踪泄漏边界（如训练集加入配偶/外婆/岳父样本后，显式注明原整类留出已不再代表未见亲属）。
+
+##### 3. RLCD 后训练闭环、混合架构缓存与诚实负例
+
+- **数据与训练四重门禁**：五步物理隔离合成（`plan → labels / writer → verify → assemble`）+ 跨模型家族盲标 + 只训零样本错题 $D_{\text{sup}}$、答对题转 KL 锚点 $D_{\text{soft}}$（防 [捷径学习](./Machine-Learning.md#捷径学习shortcut-learning与零惊奇无信息)）；`Qwen-jev-nano-1.1`（`Qwen3.5-2B` 24 层：每 4 层 = 3 层 Gated DeltaNet + 1 层全注意力，外接冻结 `255×2048` 读出头）采用 **`rules` 三段切法**，把 4,894 token 规则段的 KV 与 DeltaNet 状态 $S$ 跨请求缓存（仅 **76 MB**），问题块互不可见（`flash_split` + 共享 session 尾状态 $S$）；16 卡 PPU 步首 LPT 切分 + 统一 `StepNorms` 分母 + FP64 一次全规约实现单卡与 16 卡整步统计量**严格零差分**（`828s → 53.6s`，**15.4×**，规避 [比值期望偏差](./mathematics.md#比值期望不等式expectation-of-ratio-vs-ratio-of-expectations) 与 [浮点原子加经 Adam 放大至 50%](./Machine-Learning.md#浮点加法非结合律与-adam-残余梯度放大效应)）；开训前用 [KL 不动点下界预检](./Reinforcement-Learning.md#kl-信赖域不动点翻盘下界与分布锁死诊断) 拦住数学无解超参（468 错题平均 $\mathrm{KL}_{\min}=0.34$ nats 远超 $\kappa=0.05$，$\beta=2.5$ 锁死 65%）。
+- **教科书级负例拒合（`ultra-1 v6`）**：878 题 `819 → 824`（净 +5），但错归具体人物从 **16 增至 24**（+8），且零样本把“待定” logit 统一减 1（偏移对照）也能到 824，按 session 重采样 95% CI 为 `[-6, +18]` 跨 0 → 直接拒合。同时拆清净贡献：规则修改单独带来 `796 → 817`（+21），训练主要改善概率校准（572 单选题 Brier `0.1194 → 0.0910`，44 必错题中 11 题置信度从 `>0.8` 降至 `<0.8`）。
+- **外围系统 RSI 闭环**：
+
+![双线合流与外围系统 RSI 闭环](./AI-Agent-Engineering/outer-system-rsi-closed-loop.jpg)
+
+  近 70 次训练仅 9 次续训权重（多回底座重训以保变量隔离）；`Qwen-jev-nano-1` 零样本 `307/852 (36.0%) → 722 (84.7%)`，`Qwen-jev-nano-1.1` 加球面损失与末段权重平均后 `P1 785/852 (92.1%)`、`P5-A 799/852 (93.8%)`；所有踩过的坑沉淀为下一轮开工前自动运行的 **6 项固定门禁**（`穷举与变异 / 数值一致性 / 不动点预检 / 偏移对照 / 受控重放 / 按 session 重采样`）。
+- **关键证据边界（精读核验）**：
+  1. **852 题主曲线的数据污染边界**：血缘图所报的 `852` 道留出选人题对应污染度台账中的 `r4h (R4H1~R4H3, 418 用例 · 852 道)`，台账诚实标为 **3 格污染（非真实会话，每次实验都读且按它挑过配方）**；0 格污染的「冰封留出（403 真实会话 / 2,194 题）」最终定版分数及线上 A/B 结果正文未披露。
+  2. **原图公式排版小笔误**：架构图右上角 Brier 写为 $(1-p_A)^2 + \sum_{k\in A} p_k^2$，按集合粗化多分类 Brier 标准定义应为对集合外求和 $\sum_{k\notin A} p_k^2$；内部代码、题库、球面损失具体实现与总算力开销未开源，无法独立复现。
 
 ### 多 Agent 编排与协作协议
 

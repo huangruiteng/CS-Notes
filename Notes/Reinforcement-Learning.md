@@ -1208,6 +1208,32 @@ $$
 
 当目标分布由奖励与参考策略构造、并采用相应 KL 正则化时，这种解释才有明确的数学依据。直觉是避免模型生成目标不支持的行为；“高 reward”必须来自目标的定义，不能仅从 KL 方向推出。On-policy 采样使训练更多接触模型本来会走的路径，但不保证更新很小；幅度还由学习率、目标与约束决定。
 
+#### KL 信赖域不动点翻盘下界与分布锁死诊断
+
+在带 KL 信赖域约束的后训练（RLHF / RLCD / 集合交叉熵 + 拉格朗日对偶乘子 $\beta$）中，若训练准确率长期停滞，盲目扫学习率前应先做**单题不动点预检**：问清楚「在当前 KL 容差 $\kappa$ 或乘子 $\beta$ 下，数学不动点到底允不允许错题翻盘？」
+
+> **直觉（短狗链 vs 远骨头）**：单题复合目标本质是两股力的拔河——$-\log p_A$ 把正确答案概率往高拉，$\beta\,\mathrm{KL}(p \Vert p_0)$ 把分布往初始 $p_0$ 拽回；**不动点**即两股力打平、梯度为 0 的理论收敛终点。若容差只允许迈 `0.05 nats`（5 厘米狗链），而把错题拉平翻盘至少要迈 `0.34 nats`（34 厘米外的骨头），对偶乘子 $\beta$ 就会被逼到高位，把错题在数学终点上直接锁死——**不是优化器没收敛，而是优化目标本身在数学上无解**。
+
+考虑单题复合目标：
+
+$$
+\min_{p \in \Delta}\; -\log p_A + \beta\,\mathrm{KL}(p \Vert p_0), \qquad p_A = \sum_{k \in A} p_k
+$$
+
+设参考分布 $p_0$ 在可接受集合 $A$ 内的最大单项概率为 $a$、集合总概率为 $s = \sum_{k\in A} p_{0,k}$，集合外的最大错误项概率为 $m$（零样本错题必有 $m > a$）。
+
+1. **最小翻盘 KL 下界（仅靠 KL 预算 $\kappa$ 即可预检）**：要把正确项概率拉平到与最强错误项持平（$p_a = p_m$，刚刚翻盘），任何分布 $p$ 相对 $p_0$ 至少要付出的 KL 距离有精确闭式下界：
+   $$
+   \mathrm{KL}_{\min} = -\log\!\left(1 - \left(\sqrt{p_{0,m}} - \sqrt{p_{0,a}}\right)^2\right)
+   $$
+   若错题集的平均 $\mathrm{KL}_{\min}$ 远高于信赖域容差 $\kappa$（例如实战中 468 道零样本错题平均 $\mathrm{KL}_{\min} = 0.34\text{ nats}$、计入第三项反超达 `0.44 nats`，是容差 $\kappa = 0.05$ 的 7–9 倍），则对偶乘子 $\beta$ 必然自动暴涨，把大批错题锁死在不可翻盘区。
+2. **共享乘子 $\beta$ 下的翻盘充要条件**：由拉格朗日一阶条件可知，最优点处 $A$ 内外各自按 $p_0$ 成比例缩放（$p_i = p_A \frac{p_{0,i}}{s}$，$p_j = (1-p_A)\frac{p_{0,j}}{1-s}$）。令 $p_a^* = p_m^*$ 得打平临界总概率 $q_{\mathrm{tie}}$，进而得到不动点上能够翻盘的充要条件：
+   $$
+   \beta < \beta_{\mathrm{crit}} = \frac{1}{q_{\mathrm{tie}}\log(m/a)}, \qquad q_{\mathrm{tie}} = \frac{s\cdot m}{s\cdot m + (1-s)\cdot a}
+   $$
+   *数值手算例*：取 $a = 0.10,\; s = 0.15,\; m = 0.70$，算得 $\mathrm{KL}_{\min} \approx 0.316\text{ nats}$、$q_{\mathrm{tie}} \approx 0.553$、$\beta_{\mathrm{crit}} \approx 0.930$。当 $\beta = 2.5 > 0.930$ 时，全局最优点锁死在 $p_A^* \approx 0.354 < 0.553$（训再久也翻不了盘）；仅当 $\beta = 0.5 < 0.930$ 时最优点才越界至 $p_A^* \approx 0.731$。
+3. **工程解耦方案**：不要把「错题需要大幅纠偏」和「整体防止分布漂移」揉进同一个全局 KL 超参里——对复核无误的零样本错题集 $D_{\text{sup}}$ 关闭 KL 约束放开翻盘，把防漂移 KL 约束全部压在零样本原本答对的锚点集与真实无标签保护集 $D_{\text{soft}}$ 上；同时对多答案可接受集合 $A$ 补充**集合内部 KL 约束**，防止主损失归零后 Adam 放大残余梯度引发集合内塌陷。案例出处见 [AI-Agent-Engineering.md - 可规模化 Verifier 驱动的外围系统 RSI](./AI-Agent-Engineering.md#可规模化-verifier-驱动的外围系统-rsi六角色-swarm隔离墙与污染度台账)。
+
 ### Rollout / trajectory / episode
 
 Rollout 是指让当前 policy 在环境中实际跑一段，生成训练或评估用的交互数据。
@@ -2648,6 +2674,55 @@ $$
 式中省略可选的 log-prob 差值限幅。教师比学生更看好某 token，差值为正，反之为负；随后各候选也使用 PPO 风格的概率比 surrogate。因此，**PPO 是优化形式，OPD 描述在学生轨迹上接受教师监督，两者可以组合**。Top-K 截断、加权和 clipping 使此实现不同于入门讲解的完整词表交叉熵，也不能把 K=4 理解为“只生成四个 token”。
 
 该版本仅支持每批一次 optimizer step：OPD 的 old log-prob 使用当前前向的 detached 值，ρ 数值为 1，但分子仍有梯度；它不是通用多 epoch PPO 的直接替代。来源：[原始奖励形成 advantage](https://github.com/Human-Agent-Society/reef/blob/7bcfd1d7b686efac13f67c886723412cd8da87af/recipes/openclawrl/objective.py)、[top-K OPD 与组合 loss](https://github.com/Human-Agent-Society/reef/blob/7bcfd1d7b686efac13f67c886723412cd8da87af/recipes/openclawrl/slime/objective.py#L198)。系统中的反馈关联、hint 接受与候选发布见 [Reef 主笔记](./AI-Agent-Engineering.md#学习信号prm-从后续反应判断上一步)。
+
+### RLCD：面向概率校准决策的强化学习（Reinforcement Learning for Calibrated Decisions）
+
+> 参考：[TypeSafe AI System One / RLCD 文档](https://docs.typesafe.ai/concepts/system-one)；工业实战案例见 [陈梓康（阿里技术，2026-12-10）](https://mp.weixin.qq.com/s/Xr9XOivxSeLlcl_PMh_F7g) 与 [AI-Agent-Engineering.md - 可规模化 Verifier 驱动的外围系统 RSI](./AI-Agent-Engineering.md#可规模化-verifier-驱动的外围系统-rsi六角色-swarm隔离墙与污染度台账)。
+>
+> **同名消歧**：此处 **RLCD** 指 2026 年 TypeSafe AI（System One / Jev）提出的 **Reinforcement Learning for Calibrated Decisions**；它与 2023 年另一篇同名论文 **RLCD（Reinforcement Learning from Contrastive Distillation，[arXiv:2307.12950](https://arxiv.org/abs/2307.12950)，ICLR 2024）**——后者用正负对比提示合成偏好对做无人工标注对齐——属于两条完全不同的技术路线。
+
+#### 定位与三大后训练范式对比
+
+| 后训练范式 | 优化目标 | 典型形态与强项 | 局限与风险 |
+| --- | --- | --- | --- |
+| **RLHF** | 人类偏好奖励 | 对话助手、文风与指令遵循 | 奖励主观性强、易迎合长度/语气 |
+| **RLVR（如 GRPO）** | 可验证结果的二元正确率 | 长 CoT 推理、数学/代码攻坚 | 推理慢且贵；二元正确率优化天然把概率推向 `0 / 1` 极端，置信度失真 |
+| **RLCD** | **严格正常评分规则下的概率校准决策** | **System One 判别式决策模型**（如 Jev、Qwen-jev-nano/ultra）：不自回归生成长文本，单次前向对类型化查询原语（Choice / Score / Noul / Box 或固定读出头）直接输出**严格校准的概率分布** | 专注结构化路由、门控与高风险判定，不取代开放式长文生成 |
+
+RLCD 的核心价值在于让下游软件可以**安全地按概率做自动化分级**：模型报 `0.8` 就在长期统计上真实对应 `80%` 正确率，从而决定「高置信自动执行 / 中置信追问确认 / 低置信交人工或强模型兜底」。
+
+#### 核心数学推导：为什么反事实基线奖励 $r = C - p_a$ 等价于 Brier 校准？
+
+$r = C - p_a$（当监督目标为可接受集合 $A$ 时写作 $r = C - p_A$）并非拍脑袋凑的启发式奖励，而是**把 Brier Score 的梯度写成 Policy Gradient 时自然导出的精确恒等式**。
+
+设真实分布为 $p^*$，模型通过 logits $z$ 经 softmax 输出分布 $p$，最大化负 Brier 得分等价于最大化：
+
+$$
+S_{\mathrm{Brier}}(p) = -\sum_k (p_k - p_k^*)^2 = 2\sum_k p_k^* p_k - \sum_k p_k^2 + \text{const}
+$$
+
+对第 $j$ 个 logit $z_j$ 用链式法则求导（利用 softmax 导数 $\frac{\partial p_k}{\partial z_j} = p_k \frac{\partial \log p_k}{\partial z_j}$）：
+
+$$
+\frac{\partial S_{\mathrm{Brier}}}{\partial z_j}
+= 2\sum_k p_k (p_k^* - p_k)\frac{\partial \log p_k}{\partial z_j}
+= 2\,\mathbb{E}_{a\sim p,\, y\sim p^*}\!\Big[\underbrace{(C - p_a)}_{r \;=\; C - p_a}\cdot \frac{\partial \log p_a}{\partial z_j}\Big]
+$$
+
+其中 $C = \mathbf{1}[a = y] \in \{0, 1\}$ 为当次采样是否命中真值（满足 $\mathbb{E}[C \mid a] = p_a^*$）。
+
+- **数值对照（为何必须有 $-p_a$）**：设三选题真值分布 $p^* = (0.60, 0.30, 0.10)$，当前模型已过度自信报出 $p = (0.75, 0.15, 0.10)$：
+  - 若只用普通 RL 奖励 $r = C$（无 $-p_a$），选项 1 期望梯度为 **`+0.071`**，继续把 `0.75` 往 `1.0` 猛推；
+  - 加上 $-p_a$ 变为 $r = C - p_a$ 后，选项 1 期望奖励为 $0.60 - 0.75 = -0.15$，期望梯度翻负为 **`-0.090`**，精准把 `0.75` 拽回 `0.60`，当且仅当 $p_k = p_k^*$ 时梯度归零。
+- **为什么称为「反事实基线」**：普通 REINFORCE 减去的基线 $b$ 与当前所选动作无关（仅降方差、不改目标）；此处减去的 $-p_a$（或 $-p_A$）绑定了模型自己给当前选项/集合打的概率——越自信，答对赚得越少（$1-p_A$）、答错亏得越狠（$-p_A$），从而把目标改造成严格正常评分规则。
+- **与 GRPO 组内标准化的冲突**：在 RLCD 中**不能**机械套用 GRPO 的组内减均值除标准差，否则会抵消 $-p_A$ 偏移并抹平校准曲率，把概率重新压向 `0 / 1` 顶点；完整评分规则对比（Log Loss / Brier / Spherical Loss）见 [Machine-Learning.md - 严格正常评分规则](./Machine-Learning.md#严格正常评分规则strictly-proper-scoring-ruleslog-lossbrier-与-spherical-loss)。
+
+#### 工业级 RLCD 后训练的四大工程门禁
+
+1. **损失与校准组合**：存在多答案留白边界时采用可接受集合 $A$ 粗化损失（如 $-\log p_A + 0.25\times\mathrm{Brier}$ + 集合内 KL 防塌陷，或球面损失 + 末段权重平均）。
+2. **数据分流防捷径**：只把零样本答错且复核无误的真难题放进监督集 $D_{\text{sup}}$，把原本已答对的样本连同无标签真实数据转为 KL 锚点与软目标集 $D_{\text{soft}}$（参见 [Machine-Learning.md - 捷径学习](./Machine-Learning.md#捷径学习shortcut-learning与零惊奇无信息)）。
+3. **优化动力学预检**：开训前先算 [KL 信赖域不动点翻盘下界](#kl-信赖域不动点翻盘下界与分布锁死诊断)，解耦「错题集放开翻盘（关 KL）」与「锚点集防漂移（保 KL）」。
+4. **验收拆清准确率 vs 校准**：禁止只看 Top-1 准确率合入——必须并列监控 **Brier Score**、**高置信误判数（非对称风险红线）**与**阈值偏移对照**（如把“待定”logit 统一平移后对比，排除“靠压低拒答阈值换来的假涨分”）。
 
 ### RLHF —— 基于人类反馈的强化学习
 
