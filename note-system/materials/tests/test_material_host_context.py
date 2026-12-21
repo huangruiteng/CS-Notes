@@ -114,6 +114,37 @@ class NativeOwnerTurnTests(unittest.TestCase):
                     self.resolve()
                 self.records.pop()
 
+    def test_moved_full_access_thread_can_use_the_registered_target(self):
+        expected = self.resolve()["workspace_digest"]
+        moved = str(self.home / "other-chat")
+        with sqlite3.connect(self.index) as connection:
+            connection.execute("UPDATE threads SET cwd = ?", (moved,))
+        turn = self.records[2]["payload"]
+        turn.update(cwd=moved, sandbox_policy={"type": "danger-full-access"})
+        # A moved thread can retain its original session_meta.cwd.
+        for start in (str(self.workspace), moved):
+            with self.subTest(start=start):
+                self.records[0]["payload"]["cwd"] = start
+                self.flush()
+                context = self.resolve()
+                self.assertEqual(context["workspace_digest"], expected)
+                self.assertEqual(context["turn_id"], self.turn)
+                self.assertNotIn(moved, json.dumps(context))
+
+    def test_scoped_turn_uses_current_writable_roots_not_thread_history(self):
+        turn = self.records[2]["payload"]
+        turn["cwd"] = str(self.home / "other-chat")
+        policy = turn["sandbox_policy"]
+        policy["writable_roots"] = [str(self.workspace)]
+        self.flush()
+        self.assertEqual(self.resolve()["write_policy"], "workspace-write")
+        for roots in ([], [str(self.home / "project-sibling")], ["."], str(self.workspace)):
+            with self.subTest(roots=roots):
+                policy["writable_roots"] = roots
+                self.flush()
+                with self.assertRaises(ValueError):
+                    self.resolve()
+
     def test_foreign_workspace_and_read_only_context_are_rejected(self):
         for key, value in (("cwd", str(self.home / "elsewhere")), ("sandbox_policy", {"type": "read-only"})):
             with self.subTest(key=key):

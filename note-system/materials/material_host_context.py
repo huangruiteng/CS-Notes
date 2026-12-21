@@ -77,14 +77,21 @@ def _active_codex_turn(rollout, thread_id, workspace):
     origins = (("vscode", "Codex Desktop"), ("vscode", "loopx_chat"), ("cli", "codex_cli_rs"))
     if (metadata.get("source"), metadata.get("originator")) not in origins:
         raise ValueError("unsupported native Codex host")
-    if Path(metadata.get("cwd", "")).resolve() != workspace:
-        raise ValueError("native host session belongs to another workspace")
     if not active or not context:
         raise ValueError("native Codex owner Turn is not active")
-    if Path(context.get("cwd", "")).resolve() != workspace:
-        raise ValueError("native host Turn belongs to another workspace")
-    policy = context.get("sandbox_policy", {}).get("type")
-    if policy not in {"workspace-write", "danger-full-access"}:
+    # Threads can move. Only the active turn describes writable paths.
+    # The source adapter independently binds the target to a live project grant.
+    sandbox = context.get("sandbox_policy")
+    policy = sandbox.get("type") if isinstance(sandbox, dict) else None
+    if policy == "workspace-write":
+        roots = sandbox.get("writable_roots", [])
+        if not isinstance(roots, list) or not any(
+            isinstance(root, str) and Path(root).is_absolute()
+            and workspace.is_relative_to(Path(root).resolve())
+            for root in (context.get("cwd"), *roots)
+        ):
+            raise ValueError("native host Turn does not cover the material workspace")
+    elif policy != "danger-full-access":
         raise ValueError("native host Turn does not grant workspace writes")
     return {
         "host_surface": "codex-app" if metadata["source"] == "vscode" else "codex-cli",
@@ -110,16 +117,16 @@ def _resolve_codex_owner_turn(workspace, env, homes=None):
             try:
                 with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True)) as connection:
                     row = connection.execute(
-                        "SELECT cwd, rollout_path, archived FROM threads WHERE id = ?",
+                        "SELECT rollout_path, archived FROM threads WHERE id = ?",
                         (thread_id,),
                     ).fetchone()
             except sqlite3.Error:
                 raise ValueError("native host index is unavailable or incompatible") from None
             if row is None:
                 continue
-            cwd, path, archived = row
-            if archived or Path(cwd).resolve() != workspace:
-                raise ValueError("native thread is archived or belongs to another workspace")
+            path, archived = row
+            if archived:
+                raise ValueError("native thread is archived")
             rollout = Path(path).resolve()
             if not rollout.is_relative_to(home / "sessions"):
                 raise ValueError("native rollout is outside the active host session store")

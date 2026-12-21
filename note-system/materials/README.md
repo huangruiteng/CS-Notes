@@ -73,9 +73,12 @@ source binding；缺失时报告 `material_source_not_configured`，不回退旧
 会话或创建临时 Goal。私有 adapter 负责既有 store、正文 backing、Core project context
 与宿主授权的绑定；公开克隆不含这些配置，仍可使用下方纯公开校验。
 
-原生 Codex 路径先读取真实宿主的活动 Turn 和现有工作区写策略，再由来源 adapter
-映射到 Core 的普通项目上下文。此映射不创建 Bot Session 或授予新的文件权限；来源
-profile 必须由 owner 显式启用，绑定工作区、store、操作范围与撤销状态。短期 gate
+Codex 根据当前 Turn 的写入范围判断能否跨目录操作，无须从目标仓库启动会话。
+`danger-full-access` 允许跨目录写入，`workspace-write` 要求目标仓库位于当前工作目录
+或显式可写根目录内。只读会话不能写入。
+
+来源 adapter 仍核对目标仓库的 Core 写授权，不创建 Bot Session 或授予新的文件权限。
+来源 profile 必须由 owner 显式启用，绑定工作区、store、操作范围与撤销状态。短期 gate
 另绑定当前线程/Turn、具体操作、版本和有效期；staging 与 publication 内部再次核验，
 不能只在入口检查一次。通用实现见 [来源 gate](./material_source_gate.py)。
 
