@@ -89,7 +89,7 @@
     {
       "name": "sync-notes",
       "files": {
-        "SKILL.md": "7f2f82a7b28b6ab4a53227c14a8ce3063e2a81efc49f07c063a67828d0277f98",
+        "SKILL.md": "21e73acd1006f72049a75041c72b5d2cbc5e5a794bffb24ff839f1314c5ca7b2",
         "agents/openai.yaml": "5a1cb0e2f58072d737c5fc2c53a5fe06c4dda3ef7963147d112a14ab3c36b93e"
       }
     },

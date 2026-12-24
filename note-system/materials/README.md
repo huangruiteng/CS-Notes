@@ -69,18 +69,14 @@ python3 note-system/materials/material_source.py check
 ```
 
 普通投影更新仍走同一入口的 `prepare / apply / check`。入口只读取项目显式注册的私有
-source binding；缺失时报告 `material_source_not_configured`，不回退旧 Goal、借用其他
-会话或创建临时 Goal。私有 adapter 负责既有 store、正文 backing、Core project context
-与宿主授权的绑定；公开克隆不含这些配置，仍可使用下方纯公开校验。
+source binding；缺失时报告 `material_source_not_configured`，不回退旧 Goal 或创建
+临时 Goal。私有 adapter 负责既有 store、正文 backing 与本机工作区 source profile
+的校验；公开克隆不含这些配置，仍可使用下方纯公开校验。
 
-Codex 根据当前 Turn 的写入范围判断能否跨目录操作，无须从目标仓库启动会话。
-`danger-full-access` 允许跨目录写入，`workspace-write` 要求目标仓库位于当前工作目录
-或显式可写根目录内。只读会话不能写入。
-
-来源 adapter 仍核对目标仓库的 Core 写授权，不创建 Bot Session 或授予新的文件权限。
-来源 profile 必须由 owner 显式启用，绑定工作区、store、操作范围与撤销状态。短期 gate
-另绑定当前线程/Turn、具体操作、版本和有效期；staging 与 publication 内部再次核验，
-不能只在入口检查一次。通用实现见 [来源 gate](./material_source_gate.py)。
+来源 profile 由本机 owner 显式启用，仅绑定 OS owner、工作区路径、store、操作范围与撤销
+状态，**不绑定特定聊天会话、飞书渠道、Core 会话列表或宿主活动 Turn**。短期 gate 绑定具体
+操作意图、profile 摘要、版本和有效期；staging 与 publication 内部再次核验，不能只在入口
+检查一次。通用实现见 [来源 gate](./material_source_gate.py)。
 
 归档保留全部原始记录、正文和剩余排名项的标题、阅读提示、证据及 entry ID，仅移除
 已读项并连续编号；Top30、backlog 与计数随之刷新。人工补充的私有阅读页应按已核验的
@@ -122,11 +118,9 @@ python3 -m unittest discover -s note-system/materials/tests -p 'test_material*.p
 3. **Check**：检测源/审查过期或输出被编辑。修改文件后，应先比较差异，再重新 prepare，不能用刷新覆盖未审查的改动。
 4. **Rollback**：指定当前投影 revision，先验证全部备份与旧指针，再恢复；不回滚 catalog 的 intake、生命周期或排名。
 
-写入门禁应绑定实际调用宿主的活动 Turn，不能把普通本地 Agent 会话误当成“缺少 Bot Turn”。[本地宿主上下文读取器](./material_host_context.py)按调用环境只读校验真实宿主（Codex App／CLI、Antigravity、Claude Code）的活动会话标识、本地只读轨迹／索引、工作区归属、进行中 Turn 与写策略，不创建 Session、Turn 或授权，并拒绝多宿主环境混用或已完成步骤重放。来源 adapter 仍须核验当前 owner 与 App／工作区 grant，并把宿主上下文绑定到有期限、限定操作的 gate；换 Turn、撤权、只读或宿主信息不一致时拒绝，不回退借用其他宿主。真实线程信息和审计证据留在私有侧，不进入公开目录。
+写入门禁与会话解耦：[来源 gate](./material_source_gate.py) 只校验本机 OS owner、规范化工作区归属、显式启用且未撤销的 source profile、允许的操作意图、不可变 gate 文件摘要与短期有效期（TTL），不读取或绑定任何聊天会话、飞书私聊绑定、宿主会话轨迹或活动 Turn。不同本地 Agent 宿主、CLI 与飞书入口只要在拥有该工作区写权限的本机 owner 环境下调用同一注册来源入口，均遵循统一的 CAS、正文 backing、字段审查、读回与回滚规则。
 
-[授权证据读取器](./material_authority_read.py)将超时、连接故障、无效 JSON 和服务异常保留为 `AuthorityReadUnavailable`，将 HTTP 401/403 保留为 `AuthorityReadDenied`。两者都阻止依赖写入，且不自动重试；不将临时读失败吞成 verifier 的 `False`，也不向错误消息带出 URL、响应正文或底层异常中的私有信息。恢复后仍须重新读取同一 owner 的当前授权，不能用缓存 grant、旧 gate 或成功连通代替授权核验。
-
-远端新增素材的同步使用同一注册来源入口：先保存拉取前的 Git commit，完成三方审查和 Git 合并后，运行 `material_source.py reconcile --base-ref <拉取前的commit> --public-ref HEAD --phase prepare`，审查返回的计划，再用 `reconcile --plan <私有计划路径> --phase apply`。adapter 必须显式支持这两个操作，并使用当前宿主权限；不能回退调用历史 Goal 脚本。[共享对账逻辑](./material_source_reconcile.py)分别形成 intake 和 ranking 版本，保留原始 backing、本地批注及未被远端收录的材料，用 Git 卡片记录已有读取范围，不冒充重读原文。旧归档不复活；其他 lifecycle 分歧需单独完成证据。apply 校验来源、审查记录与工作副本的 CAS，失败恢复来源、审查及投影；不保证强杀或掉电时多文件原子性。
+远端新增素材的同步使用同一注册来源入口：先保存拉取前的 Git commit，完成三方审查和 Git 合并后，运行 `material_source.py reconcile --base-ref <拉取前的commit> --public-ref HEAD --phase prepare`，审查返回的计划，再用 `reconcile --plan <私有计划路径> --phase apply`。adapter 必须显式支持这两个操作；不能回退调用历史 Goal 脚本。[共享对账逻辑](./material_source_reconcile.py)分别形成 intake 和 ranking 版本，保留原始 backing、本地批注及未被远端收录的材料，用 Git 卡片记录已有读取范围，不冒充重读原文。旧归档不复活；其他 lifecycle 分歧需单独完成证据。apply 校验来源、审查记录与工作副本的 CAS，失败恢复来源、审查及投影；不保证强杀或掉电时多文件原子性。
 
 可捕获的部分写入失败会恢复原文件；合成测试覆盖这条路径。多文件替换不是一个数据库事务，不承诺进程强杀或掉电时整体原子性，也不阻止绕过发布锁的手动编辑。发生此类中断时先检查私有备份、目标文件和指针，再修复投影；不得因此修改或覆盖来源 authority。
 

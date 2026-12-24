@@ -75,7 +75,7 @@ citations are settled ahead of secondary commentary, and keep orthogonal trend
 items in `ranked_backlog` rather than crowding active decision waves.
 
 The installed project skill does not itself activate Material Lifecycle.
-Without an active project- or goal-scoped profile, declared source authority, and current native owner authorization, this skill may research or read material but must not rewrite the managed store. An already authorized ordinary project source does not require a new Goal or a borrowed agent identity.
+Without an active local project- or goal-scoped source profile and declared source authority, this skill may research or read material but must not rewrite the managed store. An active local project source gates writes by OS owner, workspace profile, operation intent, and CAS without binding to a specific chat conversation, host Turn, or Goal.
 
 ## Source Strategy
 
